@@ -1,8 +1,9 @@
 import { simpleGit } from 'simple-git';
+import { baseGitOptions } from './client.js';
 
 /** Initialise a bare git repository at the given path. */
 export async function initBareRepo(targetPath: string): Promise<void> {
-  const git = simpleGit(targetPath);
+  const git = simpleGit(baseGitOptions({ baseDir: targetPath }));
   await git.init(true);
 }
 
@@ -12,11 +13,11 @@ export async function cloneBareRepo(
   targetPath: string,
   onProgress?: (message: string) => void,
 ): Promise<void> {
-  const git = simpleGit(onProgress
+  const git = simpleGit(baseGitOptions(onProgress
     ? { progress({ method, stage, progress }: { method: string; stage: string; progress: number }) {
         onProgress(`${method}: ${stage} ${progress}%`);
       } }
     : {},
-  );
+  ));
   await git.clone(remoteUrl, targetPath, ['--bare', '--progress']);
 }

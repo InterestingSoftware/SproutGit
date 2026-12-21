@@ -1,4 +1,5 @@
 import { simpleGit } from 'simple-git';
+import { baseGitOptions } from './client.js';
 import type { IssueTrackerPattern } from '@sproutgit/types';
 
 /**
@@ -16,7 +17,7 @@ import type { IssueTrackerPattern } from '@sproutgit/types';
  * `issuetracker.Jira.regex ABCD-(\d+)`. Grouped by label into patterns.
  */
 export async function readIssueTrackerFile(worktreePath: string): Promise<IssueTrackerPattern[]> {
-  const git = simpleGit({ baseDir: worktreePath });
+  const git = simpleGit(baseGitOptions({ baseDir: worktreePath }));
   let raw: string;
   try {
     raw = await git.raw(['config', '-f', '.issuetracker', '--get-regexp', '^issuetracker\\.']);
