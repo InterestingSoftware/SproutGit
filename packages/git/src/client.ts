@@ -27,6 +27,10 @@ export function gitForPath(cwd: string): SimpleGit {
     maxConcurrentProcesses: 6,
     trimmed: true,
     timeout: { block: 60_000 },
+    // simple-git 4 warns on (and its next major blocks) `git config` writes to
+    // keys outside its known-safe list. These are the keys the worktree layout
+    // code (`worktrees.ts`, `convert.ts`) legitimately writes.
+    allowConfig: ['extensions.worktreeConfig', 'core.bare', 'core.worktree'],
   });
 
   if (IS_DEV) {
