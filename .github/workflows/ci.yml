@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-14, windows-latest]
+        os: [ubuntu-latest, macos-15, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -130,7 +130,7 @@ jobs:
           # macOS ships both arches from one arm64 host: cctools/lipo can
           # target x64 without an x64 machine, unlike Windows/Linux native
           # modules (node-pty) which need to actually compile on that arch.
-          - os: macos-14
+          - os: macos-15
             platform: mac
             arch: universal
           - os: windows-latest
@@ -236,7 +236,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-14
+          - os: macos-15
             platform: mac
           - os: windows-latest
             platform: win
