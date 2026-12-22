@@ -12,8 +12,11 @@ export function handle<T>(
   fn: (event: Electron.IpcMainInvokeEvent, ...args: never[]) => T | Promise<T>,
 ): void {
   ipcMain.handle(channel, async (event, ...args) => {
+    const t0 = Date.now();
     try {
-      return await fn(event, ...(args as never[]));
+      const r = await fn(event, ...(args as never[]));
+      if (process.env['SG_E2E_TRACE']) log.info(`[trace:ipc] ${channel} ${Date.now() - t0}ms`);
+      return r;
     } catch (error) {
       log.error(`[ipc:${channel}]`, error);
       throw error;

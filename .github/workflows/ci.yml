@@ -285,6 +285,9 @@ jobs:
         run: xvfb-run --auto-servernum --server-args="-screen 0 1280x800x24" pnpm --filter @sproutgit/e2e test
       - name: Run E2E tests (macOS / Windows)
         if: matrix.platform != 'linux'
+        env:
+          SG_E2E_TRACE: '1'
+          E2E_SPEC: daily-workflow
         run: pnpm --filter @sproutgit/e2e test
       # ── Diagnostics on failure ───────────────────────────────────────────
       - name: Dump E2E diagnostics (Linux/macOS)

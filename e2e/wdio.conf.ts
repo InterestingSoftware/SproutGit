@@ -20,7 +20,7 @@ const chromiumLogFile = join(tmpdir(), 'electron-e2e-chromium.log');
 
 export const config: WebdriverIO.Config = {
   runner: 'local',
-  specs: ['./specs/**/*.spec.ts'],
+  specs: process.env['E2E_SPEC'] ? [`./specs/${process.env['E2E_SPEC']}.spec.ts`] : ['./specs/**/*.spec.ts'],
   exclude: [],
   maxInstances: 1,
 
