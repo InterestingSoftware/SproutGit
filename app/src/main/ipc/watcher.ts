@@ -17,9 +17,10 @@
 import { BrowserWindow } from 'electron';
 import { IPC } from '@sproutgit/types';
 import { watch } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { watchRecursive, closeWatcher } from '@sproutgit/fs-watch';
 import { isNoisyGitAdminPath } from '../git-watch-filter.js';
+import { log } from '../telemetry.js';
 import { handle } from './handle.js';
 
 type Closable = { close: () => void | Promise<void> };
@@ -78,7 +79,10 @@ function watchPath(
     const headWatcher = watch(
       join(repoPath, 'HEAD'),
       { persistent: false },
-      () => emitWorktreeChanged(),
+      () => {
+        if (process.env['SG_E2E_TRACE']) log.info('[trace:watch] HEAD');
+        emitWorktreeChanged();
+      },
     );
     watchers.push(headWatcher);
   } catch { /* path may not exist */ }
@@ -86,7 +90,10 @@ function watchPath(
   // Watch refs recursively for new commits / remote updates. Uses the
   // cross-platform watchRecursive helper (native fs.watch on macOS/Windows,
   // chokidar on Linux, where native recursive watching throws).
-  const refsWatcher = watchRecursive(join(repoPath, 'refs'), () => emitRefsChanged(), isNoisyGitAdminPath);
+  const refsWatcher = watchRecursive(join(repoPath, 'refs'), (event, p) => {
+    if (process.env['SG_E2E_TRACE']) log.info(`[trace:watch] refs ${event} ${p}`);
+    emitRefsChanged();
+  }, isNoisyGitAdminPath);
   if (refsWatcher) watchers.push(refsWatcher);
 
   try {
@@ -106,9 +113,18 @@ function watchPath(
   // not exist yet (no worktree has ever been added). Index/lock/reflog writes
   // are filtered out — see isNoisyGitAdminPath for the feedback loop they
   // otherwise cause with the worktree-health poll.
+  // A bare 'change' on an admin dir itself (`worktrees/<name>`) is just its
+  // mtime moving because a file inside it was written — native fs.watch on
+  // Windows/macOS reports those, and they'd re-trigger the same loop. A
+  // worktree being added/removed shows up as add/unlink instead.
+  const worktreesRoot = join(repoPath, 'worktrees');
   const worktreesWatcher = watchRecursive(
-    join(repoPath, 'worktrees'),
-    () => emitWorktreeChanged(),
+    worktreesRoot,
+    (event, changedPath) => {
+      if (event === 'change' && dirname(changedPath) === worktreesRoot) return;
+      if (process.env['SG_E2E_TRACE']) log.info(`[trace:watch] worktrees ${event} ${changedPath}`);
+      emitWorktreeChanged();
+    },
     isNoisyGitAdminPath,
   );
   if (worktreesWatcher) watchers.push(worktreesWatcher);
