@@ -19,6 +19,7 @@ import { IPC } from '@sproutgit/types';
 import { watch } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { watchRecursive, closeWatcher } from '@sproutgit/fs-watch';
+import { isNoisyGitAdminPath } from '../git-watch-filter.js';
 import { handle } from './handle.js';
 
 type Closable = { close: () => void | Promise<void> };
@@ -85,7 +86,7 @@ function watchPath(
   // Watch refs recursively for new commits / remote updates. Uses the
   // cross-platform watchRecursive helper (native fs.watch on macOS/Windows,
   // chokidar on Linux, where native recursive watching throws).
-  const refsWatcher = watchRecursive(join(repoPath, 'refs'), () => emitRefsChanged());
+  const refsWatcher = watchRecursive(join(repoPath, 'refs'), () => emitRefsChanged(), isNoisyGitAdminPath);
   if (refsWatcher) watchers.push(refsWatcher);
 
   try {
@@ -102,8 +103,14 @@ function watchPath(
   // <bare root>/worktrees/<name> — this is where `git worktree add/remove`
   // (run by us or an external tool like Claude Code) shows up, regardless
   // of where the actual worktree checkout lives on disk. This directory may
-  // not exist yet (no worktree has ever been added).
-  const worktreesWatcher = watchRecursive(join(repoPath, 'worktrees'), () => emitWorktreeChanged());
+  // not exist yet (no worktree has ever been added). Index/lock/reflog writes
+  // are filtered out — see isNoisyGitAdminPath for the feedback loop they
+  // otherwise cause with the worktree-health poll.
+  const worktreesWatcher = watchRecursive(
+    join(repoPath, 'worktrees'),
+    () => emitWorktreeChanged(),
+    isNoisyGitAdminPath,
+  );
   if (worktreesWatcher) watchers.push(worktreesWatcher);
 
   return watchers;
