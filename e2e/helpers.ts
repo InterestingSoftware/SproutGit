@@ -118,10 +118,16 @@ export async function closeAndCleanup(workspacePath: string): Promise<void> {
 // ── Toast helpers ─────────────────────────────────────────────────────────────
 
 /** Wait for a toast with the given variant to appear. */
-export async function waitForToast(variant: 'success' | 'error' | 'info'): Promise<void> {
-  await expect(
-    $(`[data-testid="toast"][data-toast-variant="${variant}"]`)
-  ).toBeDisplayed({ message: `Expected a "${variant}" toast to appear` });
+export async function waitForToast(variant: 'success' | 'error' | 'info', text?: string): Promise<void> {
+  // Pass `text` whenever an earlier toast of the same variant may still be on
+  // screen (e.g. from opening the workspace); otherwise this can match that
+  // stale toast and return before the action under test has finished.
+  const selector = text
+    ? `//*[@data-testid="toast" and @data-toast-variant="${variant}" and contains(., "${text}")]`
+    : `[data-testid="toast"][data-toast-variant="${variant}"]`;
+  await expect($(selector)).toBeDisplayed({
+    message: `Expected a "${variant}" toast${text ? ` containing "${text}"` : ''} to appear`,
+  });
 }
 
 /**

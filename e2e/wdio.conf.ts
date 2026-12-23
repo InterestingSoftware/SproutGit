@@ -18,6 +18,30 @@ const electronBinary = require('electron') as string;
 // Chromium log file — tmpdir() resolves to /tmp on Linux/macOS and %TEMP% on Windows.
 const chromiumLogFile = join(tmpdir(), 'electron-e2e-chromium.log');
 
+// Guard against a false green. If the launcher gets a SIGINT/SIGTERM mid-run
+// (seen on macOS CI), wdio shuts down "gracefully", skips every spec it hadn't
+// started yet, and still exits 0. installRunGuard() runs from onPrepare, a
+// launcher-only hook, so tools that merely load this file (knip, workers)
+// aren't affected.
+let runCompleted = false;
+function installRunGuard(): void {
+  let interruptedBy: string | null = null;
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.on(signal, () => {
+      interruptedBy ??= signal;
+    });
+  }
+  process.on('exit', code => {
+    if (code !== 0) return;
+    if (interruptedBy || !runCompleted) {
+      console.error(
+        `[wdio] E2E run did not complete (${interruptedBy ? `received ${interruptedBy}` : 'onComplete never ran'}) — failing instead of reporting a false pass.`,
+      );
+      process.exitCode = 1;
+    }
+  });
+}
+
 export const config: WebdriverIO.Config = {
   runner: 'local',
   specs: ['./specs/**/*.spec.ts'],
@@ -112,6 +136,7 @@ export const config: WebdriverIO.Config = {
   // Always build the Electron app before running tests so the test binary is
   // up-to-date without requiring a separate manual build step.
   onPrepare: () => {
+    installRunGuard();
     const appDir = resolve(__dirname, '../app');
     // Use the local electron-vite binary directly to avoid pnpm workspace
     // resolution issues (pnpm exec looks for .pnpmfile.mjs at the workspace root).
@@ -171,6 +196,7 @@ export const config: WebdriverIO.Config = {
   // Dump all available Electron/Chromium logs at the end of the run so
   // session-timeout failures (where afterTest never fires) are still diagnosed.
   onComplete: (_exitCode, _config, _caps, results) => {
+    runCompleted = true;
     const failed = (results as { failed?: number }).failed ?? 0;
     if (!failed) return;
     if (existsSync(chromiumLogFile)) {
