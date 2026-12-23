@@ -32,7 +32,7 @@ export async function getWorktreeHealth(
 
   const [lastCommitRaw, branchStatusRaw] = await Promise.all([
     git.raw(['log', '-1', '--format=%aI']).catch(() => ''),
-    git.raw(['status', '--porcelain=v2', '--branch', '--untracked-files=no']).catch(() => ''),
+    git.raw(['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--untracked-files=no']).catch(() => ''),
   ]);
 
   const { upstream, ahead: statusAhead, behind: statusBehind } = parseBranchStatus(branchStatusRaw);

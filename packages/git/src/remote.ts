@@ -82,7 +82,10 @@ export async function getRemoteUrl(worktreePath: string, remoteName = 'origin'):
  */
 export async function getWorktreePushStatus(worktreePath: string): Promise<WorktreePushStatus> {
   const git = gitForPath(worktreePath);
-  const status = await git.status();
+  // Polled, so read without taking index.lock (see getWorktreeStatus).
+  const status = parseBranchHeader(
+    await git.raw(['--no-optional-locks', 'status', '--porcelain=v2', '--branch', '--untracked-files=no']),
+  );
 
   const remoteRaw = await git.getRemotes(false);
   const remotes = remoteRaw.map(r => r.name);
@@ -98,4 +101,16 @@ export async function getWorktreePushStatus(worktreePath: string): Promise<Workt
     suggestedRemote,
     detached: status.detached,
   };
+}
+
+/** Parses the `# branch.*` header lines of `git status --porcelain=v2 --branch`. */
+function parseBranchHeader(raw: string): { current: string | null; tracking: string | null; detached: boolean } {
+  let current: string | null = null;
+  let tracking: string | null = null;
+  for (const line of raw.split('\n')) {
+    if (line.startsWith('# branch.head ')) current = line.slice('# branch.head '.length).trim();
+    else if (line.startsWith('# branch.upstream ')) tracking = line.slice('# branch.upstream '.length).trim();
+  }
+  const detached = current === '(detached)';
+  return { current: detached ? 'HEAD' : current, tracking, detached };
 }

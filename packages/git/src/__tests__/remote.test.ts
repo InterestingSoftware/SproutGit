@@ -3,7 +3,7 @@ import { execSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { fetchWorktree, getRemoteUrl } from '../remote.js';
+import { fetchWorktree, getRemoteUrl, getWorktreePushStatus } from '../remote.js';
 
 function tempDir(prefix: string): string {
   return realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
@@ -142,5 +142,32 @@ describe('getRemoteUrl', () => {
     expect(await getRemoteUrl(dir)).toBe('https://github.com/acme/widgets.git');
 
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe('getWorktreePushStatus', { timeout: 20_000 }, () => {
+  it('reports branch, upstream, remotes and detached state', async () => {
+    const origin = tempDir('sg-pushstatus-origin-');
+    const dir = tempDir('sg-pushstatus-');
+    try {
+      createRepo(dir);
+      const branch = execSync('git symbolic-ref --short HEAD', { cwd: dir }).toString().trim();
+
+      let status = await getWorktreePushStatus(dir);
+      expect(status).toMatchObject({ branch, upstream: null, remotes: [], suggestedRemote: null, detached: false });
+
+      execSync('git init -q --bare', { cwd: origin, stdio: 'ignore' });
+      execSync(`git remote add origin "${origin}"`, { cwd: dir, stdio: 'ignore' });
+      execSync(`git push -q -u origin ${branch}`, { cwd: dir, stdio: 'ignore' });
+      status = await getWorktreePushStatus(dir);
+      expect(status).toMatchObject({ branch, upstream: `origin/${branch}`, remotes: ['origin'], suggestedRemote: 'origin', detached: false });
+
+      execSync('git checkout -q --detach', { cwd: dir, stdio: 'ignore' });
+      status = await getWorktreePushStatus(dir);
+      expect(status.detached).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(origin, { recursive: true, force: true });
+    }
   });
 });
