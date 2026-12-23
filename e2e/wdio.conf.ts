@@ -20,12 +20,12 @@ const chromiumLogFile = join(tmpdir(), 'electron-e2e-chromium.log');
 
 // Guard against a false green. If the launcher gets a SIGINT/SIGTERM mid-run
 // (seen on macOS CI), wdio shuts down "gracefully", skips every spec it hadn't
-// started yet, and still exits 0. Fail the run unless it ran to completion
-// and wasn't interrupted. The config is also loaded in every worker process;
-// only the launcher (no WDIO_WORKER_ID) decides the exit code.
+// started yet, and still exits 0. installRunGuard() runs from onPrepare, a
+// launcher-only hook, so tools that merely load this file (knip, workers)
+// aren't affected.
 let runCompleted = false;
-let interruptedBy: string | null = null;
-if (!process.env['WDIO_WORKER_ID']) {
+function installRunGuard(): void {
+  let interruptedBy: string | null = null;
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, () => {
       interruptedBy ??= signal;
@@ -132,6 +132,7 @@ export const config: WebdriverIO.Config = {
   // Always build the Electron app before running tests so the test binary is
   // up-to-date without requiring a separate manual build step.
   onPrepare: () => {
+    installRunGuard();
     const appDir = resolve(__dirname, '../app');
     // Use the local electron-vite binary directly to avoid pnpm workspace
     // resolution issues (pnpm exec looks for .pnpmfile.mjs at the workspace root).
