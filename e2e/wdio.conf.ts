@@ -18,6 +18,30 @@ const electronBinary = require('electron') as string;
 // Chromium log file — tmpdir() resolves to /tmp on Linux/macOS and %TEMP% on Windows.
 const chromiumLogFile = join(tmpdir(), 'electron-e2e-chromium.log');
 
+// Guard against a false green. If the launcher gets a SIGINT/SIGTERM mid-run
+// (seen on macOS CI), wdio shuts down "gracefully", skips every spec it hadn't
+// started yet, and still exits 0. Fail the run unless it ran to completion
+// and wasn't interrupted. The config is also loaded in every worker process;
+// only the launcher (no WDIO_WORKER_ID) decides the exit code.
+let runCompleted = false;
+let interruptedBy: string | null = null;
+if (!process.env['WDIO_WORKER_ID']) {
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.on(signal, () => {
+      interruptedBy ??= signal;
+    });
+  }
+  process.on('exit', code => {
+    if (code !== 0) return;
+    if (interruptedBy || !runCompleted) {
+      console.error(
+        `[wdio] E2E run did not complete (${interruptedBy ? `received ${interruptedBy}` : 'onComplete never ran'}) — failing instead of reporting a false pass.`,
+      );
+      process.exitCode = 1;
+    }
+  });
+}
+
 export const config: WebdriverIO.Config = {
   runner: 'local',
   specs: ['./specs/**/*.spec.ts'],
@@ -167,6 +191,7 @@ export const config: WebdriverIO.Config = {
   // Dump all available Electron/Chromium logs at the end of the run so
   // session-timeout failures (where afterTest never fires) are still diagnosed.
   onComplete: (_exitCode, _config, _caps, results) => {
+    runCompleted = true;
     const failed = (results as { failed?: number }).failed ?? 0;
     if (!failed) return;
     if (existsSync(chromiumLogFile)) {
