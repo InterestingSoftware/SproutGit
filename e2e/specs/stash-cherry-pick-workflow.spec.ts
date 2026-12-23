@@ -101,7 +101,7 @@ describe('cherry-pick workflow', () => {
       .$('.//button[contains(.,"Cherry-pick")]')
       .click();
 
-    await waitForToast('success');
+    await waitForToast('success', 'Cherry-pick applied');
 
     // The default branch's worktree should now contain feature.txt.
     const worktreePath = join(testRepo, '.sproutgit', 'worktrees', defaultBranch);
