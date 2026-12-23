@@ -24,7 +24,11 @@ import { getUnstagedFileDiff, getStagedDiff } from './diff.js';
  */
 export async function getWorktreeStatus(worktreePath: string): Promise<WorktreeStatusResult> {
   const git = gitForPath(worktreePath);
-  const raw = await git.raw(['status', '--porcelain=v1', '--branch', '-u', '--no-renames']);
+  // --no-optional-locks: this runs on a poll, and a plain `git status`
+  // opportunistically takes index.lock to refresh the index's stat cache —
+  // which made a user's concurrent Stage/Unstage fail with "Unable to create
+  // .../index.lock: File exists".
+  const raw = await git.raw(['--no-optional-locks', 'status', '--porcelain=v1', '--branch', '-u', '--no-renames']);
   const files = parsePorcelainStatus(raw);
   return { worktreePath, files };
 }

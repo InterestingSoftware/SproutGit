@@ -38,8 +38,11 @@ export function watchRecursive(
 ): Closable | null {
   if (NATIVE_RECURSIVE_SUPPORTED) {
     try {
-      return fsWatch(root, { persistent: false, recursive: true }, (eventType, filename) => {
-        if (!filename) return;
+      // The stat() below resolves asynchronously, so without this flag a
+      // 'rename' seen just before close() would still emit after it.
+      let closed = false;
+      const watcher = fsWatch(root, { persistent: false, recursive: true }, (eventType, filename) => {
+        if (closed || !filename) return;
         const absolutePath = join(root, filename);
         if (ignored?.(absolutePath)) return;
         if (eventType === 'change') {
@@ -50,10 +53,20 @@ export function watchRecursive(
         // which, so disambiguate with a stat check (mirrors this project's
         // pre-chokidar approach for file-content watching).
         void stat(absolutePath).then(
-          () => onEvent('add', absolutePath),
-          () => onEvent('unlink', absolutePath),
+          () => {
+            if (!closed) onEvent('add', absolutePath);
+          },
+          () => {
+            if (!closed) onEvent('unlink', absolutePath);
+          },
         );
       });
+      const nativeClose = watcher.close.bind(watcher);
+      watcher.close = () => {
+        closed = true;
+        nativeClose();
+      };
+      return watcher;
     } catch {
       return null; // path doesn't exist (yet) — same as the old behavior here
     }
