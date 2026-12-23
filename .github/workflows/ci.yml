@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -127,10 +127,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macOS ships both arches from one arm64 host: cctools/lipo can
-          # target x64 without an x64 machine, unlike Windows/Linux native
-          # modules (node-pty) which need to actually compile on that arch.
-          - os: macos-15
+          # Intel, because GitHub often has no free macOS arm64 runner, which
+          # blocks releases. One host ships both arches: node-pty has prebuilt
+          # macOS binaries for each, so nothing needs to compile natively.
+          - os: macos-15-intel
             platform: mac
             arch: universal
           - os: windows-latest
@@ -236,7 +236,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-15-intel
             platform: mac
           - os: windows-latest
             platform: win
