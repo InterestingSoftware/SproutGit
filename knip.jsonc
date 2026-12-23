@@ -1,8 +1,10 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   // `where` is the Windows shell builtin used to resolve shell binaries in
-  // packages/terminal/src/terminal-manager.ts — not an npm package.
-  "ignoreBinaries": ["where"],
+  // packages/terminal/src/terminal-manager.ts, and `ldd` is the Linux system
+  // tool e2e/wdio.conf.ts uses to check Electron's shared libs in CI — neither
+  // is an npm package.
+  "ignoreBinaries": ["where", "ldd"],
   "ignoreDependencies": [
     // Native module only imported transitively via @sproutgit/terminal, but
     // electron-builder resolves native deps to rebuild/unpack from the app's
@@ -12,12 +14,6 @@
     // (installed on demand as external ACP adapter binaries), never imported.
     "@agentclientprotocol/claude-agent-acp",
     "@agentclientprotocol/codex-acp",
-    // Resolved by WebdriverIO at runtime from the `services: ['electron']`
-    // string in e2e/wdio.conf.ts, never imported directly.
-    "wdio-electron-service",
-    // Resolved by WebdriverIO at runtime from the `runner: 'local'` string
-    // in e2e/wdio.conf.ts, never imported directly.
-    "@wdio/local-runner",
     // Supplies the ambient `WebdriverIO` namespace used for the config type
     // in e2e/wdio.conf.ts, never imported directly.
     "@wdio/types"
@@ -25,9 +21,6 @@
   "workspaces": {
     "app": {
       "entry": [
-        "electron.vite.config.ts",
-        "src/main/index.ts",
-        "src/preload/index.ts",
         "src/renderer/main.tsx",
         // Ambient .d.ts files are never imported, only picked up by tsconfig.
         "src/main/env.d.ts",

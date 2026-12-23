@@ -191,14 +191,14 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
     "babel-plugin-react-compiler": "^1.0.0",
-    "electron": "^43.0.0",
+    "electron": "^43.10.1",
     "electron-builder": "^26.15.3",
     "electron-vite": "^5.0.0",
     "jsdom": "^29.1.1",
     "tailwindcss": "^4.3.2",
     "typescript": "npm:@typescript/native-preview@7.0.0-dev.20260630.1",
-    "vite": "^8.1.2",
-    "vitest": "^4.1.9"
+    "vite": "^8.4.4",
+    "vitest": "^4.1.12"
   },
   "license": "MIT"
 }
