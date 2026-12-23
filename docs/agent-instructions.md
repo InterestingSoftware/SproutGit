@@ -25,14 +25,14 @@ SproutGit is an Electron-based, cross-platform Git desktop app with a **worktree
 
 | Technology | Version |
 |---|---|
-| Electron | 43 |
-| electron-vite | 5 |
+| Electron | 45 |
+| electron-vite | 6 |
 | electron-builder | 26 |
 | React | 19 |
 | TanStack Router | 1 |
 | Zustand | 5 |
 | Tailwind CSS | 4 (`@tailwindcss/vite`) |
-| TypeScript | 5 |
+| TypeScript | 7 |
 | Drizzle ORM | latest |
 | simple-git | latest |
 | node-pty | latest |
@@ -261,7 +261,7 @@ Each open workspace can run its own MCP HTTP server (`@sproutgit/mcp-server`, br
 
 ## E2E testing (`e2e/`)
 
-- **Framework:** WebdriverIO (`e2e/wdio.conf.ts`) with `wdio-electron-service`, driving the real Electron binary via WebDriver
+- **Framework:** WebdriverIO (`e2e/wdio.conf.ts`) with `@wdio/electron-service`, driving the real Electron binary via WebDriver
 - **Shared helpers:** `e2e/helpers.ts` exports plain async functions (not a Playwright-style fixture) — `gotoHash(hash)`, `goHome()`, `createTestRepo()`, `cleanupRepo()`, `closeAndCleanup()`, toast helpers — used alongside the WDIO globals `browser`/`$`/`expect`
 - `gotoHash(hash)` sets `window.location.hash` inside the loaded renderer and waits for TanStack Router to process the change
 - Build the app first (`pnpm --filter app build`), then run `pnpm test:e2e` (aliases `pnpm --filter @sproutgit/e2e test`)

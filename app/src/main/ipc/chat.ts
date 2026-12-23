@@ -5,7 +5,7 @@
  * https://agentclientprotocol.com) mode invocation — resolved per-preset by
  * `getAcpLaunchSpec()` in agents.ts, since the exact command differs per
  * agent (a CLI flag/subcommand for some, a wholly separate adapter binary
- * for others) — and wraps the connection in `ClientSideConnection` from
+ * for others) — and connects to it with a `client()` app from
  * `@agentclientprotocol/sdk`. Unlike the old Claude-only stream-json
  * integration, the agent process is spawned once per chat session and kept
  * alive for the session's lifetime: `session/prompt` is called once per
@@ -20,12 +20,15 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { Readable, Writable } from 'node:stream';
 import {
-  ClientSideConnection,
+  client,
+  methods,
   ndJsonStream,
   PROTOCOL_VERSION,
-  type Client,
+  type ClientApp,
+  type ClientConnection,
   type RequestPermissionOutcome,
   type RequestPermissionResponse,
+  type SetSessionConfigOptionRequest,
   type StopReason,
 } from '@agentclientprotocol/sdk';
 import { IPC } from '@sproutgit/types';
@@ -45,7 +48,7 @@ type ChatSession = {
   id: string;
   worktreePath: string;
   child: ChildProcessWithoutNullStreams;
-  connection: ClientSideConnection;
+  connection: ClientConnection;
   acpSessionId: string;
   turn: TurnState;
   pendingPermissions: Map<string, (outcome: RequestPermissionOutcome) => void>;
@@ -80,10 +83,10 @@ function resultEventFromStopReason(stopReason: StopReason): ChatStreamEvent {
   }
 }
 
-/** Builds the ACP `Client` implementation for a session, forwarding session updates and permission requests to the renderer. */
-function createClientHandlers(getSession: () => ChatSession): Client {
-  return {
-    sessionUpdate: notification => {
+/** Builds the ACP client app for a session, forwarding session updates and permission requests to the renderer. */
+function createClientApp(getSession: () => ChatSession): ClientApp {
+  return client({ name: 'SproutGit' })
+    .onNotification(methods.client.session.update, ({ params: notification }) => {
       const session = getSession();
       const events = translateSessionUpdate(notification.update, session.turn);
       for (const event of events) {
@@ -91,15 +94,14 @@ function createClientHandlers(getSession: () => ChatSession): Client {
       }
       const win = sessionWindows.get(session.id);
       for (const event of events) send(win, session.id, event);
-    },
-    requestPermission: params => new Promise<RequestPermissionResponse>(resolve => {
+    })
+    .onRequest(methods.client.session.requestPermission, ({ params }) => new Promise<RequestPermissionResponse>(resolve => {
       const session = getSession();
       const requestId = randomUUID();
       session.pendingPermissions.set(requestId, outcome => resolve({ outcome }));
       attentionTracker.setAwaitingPermission(session.id, 'chat', session.worktreePath);
       send(sessionWindows.get(session.id), session.id, translatePermissionRequest(requestId, params));
-    }),
-  };
+    }));
 }
 
 /**
@@ -136,7 +138,7 @@ async function spawnAcpSession(agent: AgentRosterEntry, worktreePath: string, us
   child.stderr.on('data', d => { stderrBuf += String(d); });
 
   const stream = ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout));
-  const connection = new ClientSideConnection(() => createClientHandlers(() => session), stream);
+  const connection = createClientApp(() => session).connect(stream);
 
   const session: ChatSession = {
     id: randomUUID(),
@@ -170,8 +172,8 @@ async function spawnAcpSession(agent: AgentRosterEntry, worktreePath: string, us
 
   await Promise.race([
     (async () => {
-      await connection.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
-      const newSessionResponse = await connection.newSession({ cwd: worktreePath, mcpServers: [] });
+      await connection.agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
+      const newSessionResponse = await connection.agent.request(methods.agent.session.new, { cwd: worktreePath, mcpServers: [] });
       session.acpSessionId = newSessionResponse.sessionId;
       session.configOptions = toChatConfigOptions(newSessionResponse.configOptions);
     })(),
@@ -187,7 +189,7 @@ async function runTurn(session: ChatSession, prompt: string): Promise<void> {
   attentionTracker.setWorking(session.id, 'chat', session.worktreePath);
   const win = () => sessionWindows.get(session.id);
   try {
-    const response = await session.connection.prompt({
+    const response = await session.connection.agent.request(methods.agent.session.prompt, {
       sessionId: session.acpSessionId,
       prompt: [{ type: 'text', text: prompt }],
     });
@@ -237,10 +239,10 @@ export function registerChatHandlers(configDb: ConfigDb, userDataPath: string): 
   handle(IPC.CHAT_SET_CONFIG_OPTION, async (_e, args: { sessionId: string; configId: string; value: string | boolean }) => {
     const session = sessions.get(args.sessionId);
     if (!session) throw new Error(`No chat session found for id "${args.sessionId}".`);
-    const request = typeof args.value === 'boolean'
+    const request: SetSessionConfigOptionRequest = typeof args.value === 'boolean'
       ? { sessionId: session.acpSessionId, configId: args.configId, value: args.value, type: 'boolean' as const }
       : { sessionId: session.acpSessionId, configId: args.configId, value: args.value };
-    const response = await session.connection.setSessionConfigOption(request);
+    const response = await session.connection.agent.request(methods.agent.session.setConfigOption, request);
     session.configOptions = toChatConfigOptions(response.configOptions);
     return session.configOptions;
   });
@@ -260,7 +262,7 @@ export function registerChatHandlers(configDb: ConfigDb, userDataPath: string): 
     if (session) {
       for (const resolve of session.pendingPermissions.values()) resolve({ outcome: 'cancelled' });
       session.pendingPermissions.clear();
-      if (session.acpSessionId) void session.connection.cancel({ sessionId: session.acpSessionId }).catch(() => undefined);
+      if (session.acpSessionId) void session.connection.agent.notify(methods.agent.session.cancel, { sessionId: session.acpSessionId }).catch(() => undefined);
       try { session.child.kill(); } catch { /* already exited */ }
     }
     attentionTracker.remove(sessionId);

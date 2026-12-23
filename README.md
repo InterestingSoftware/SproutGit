@@ -186,7 +186,7 @@ pnpm --filter app build
 pnpm test:e2e
 ```
 
-E2E specs use WebdriverIO (`e2e/wdio.conf.ts`) with `wdio-electron-service`, launching the real Electron binary and driving it via WebDriver. Shared helpers live in `e2e/helpers.ts` — plain async functions such as `gotoHash('/route?param=value')` and `goHome()` (using the WDIO globals `browser`/`$`/`expect`), not a Playwright-style fixture.
+E2E specs use WebdriverIO (`e2e/wdio.conf.ts`) with `@wdio/electron-service`, launching the real Electron binary and driving it via WebDriver. Shared helpers live in `e2e/helpers.ts` — plain async functions such as `gotoHash('/route?param=value')` and `goHome()` (using the WDIO globals `browser`/`$`/`expect`), not a Playwright-style fixture.
 
 ## Contributing
 

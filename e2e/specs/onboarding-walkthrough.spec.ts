@@ -21,18 +21,18 @@ import { goHome, gotoHash, monitorErrors, closeAndCleanup, cleanupRepo } from '.
 const HOME_TOUR_SETTING_KEY = 'onboardingHomeTourDismissed';
 
 async function clearTourDismissal(): Promise<void> {
-  await browser.executeAsync((key: string, done: (err?: string) => void) => {
-    (window as unknown as { api: { deleteSetting: (k: string) => Promise<void> } })
+  await browser.execute((key: string) => {
+    return (window as unknown as { api: { deleteSetting: (k: string) => Promise<void> } })
       .api.deleteSetting(key)
-      .then(() => done(), (e: unknown) => done(String(e)));
+      .then(() => undefined, (e: unknown) => String(e));
   }, HOME_TOUR_SETTING_KEY);
 }
 
 async function readTourDismissal(): Promise<string | null> {
-  return browser.executeAsync((key: string, done: (v: string | null) => void) => {
-    (window as unknown as { api: { getSetting: (k: string) => Promise<string | null> } })
+  return browser.execute((key: string) => {
+    return (window as unknown as { api: { getSetting: (k: string) => Promise<string | null> } })
       .api.getSetting(key)
-      .then(done, () => done(null));
+      .catch(() => null);
   }, HOME_TOUR_SETTING_KEY) as Promise<string | null>;
 }
 

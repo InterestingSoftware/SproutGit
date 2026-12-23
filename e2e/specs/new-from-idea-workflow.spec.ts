@@ -53,11 +53,11 @@ if (process.env.SPROUTGIT_AGENT) {
 `;
 
 async function seedTestAgent(): Promise<void> {
-  await browser.executeAsync(
-    (roster: unknown, done: (err?: string) => void) => {
-      (window as unknown as { api: { saveAgentRoster: (r: unknown) => Promise<void> } })
+  await browser.execute(
+    (roster: unknown) => {
+      return (window as unknown as { api: { saveAgentRoster: (r: unknown) => Promise<void> } })
         .api.saveAgentRoster(roster)
-        .then(() => done(), (e: unknown) => done(String(e)));
+        .then(() => undefined, (e: unknown) => String(e));
     },
     {
       agents: [{ id: 'e2e-test-agent', name: 'E2E Test Agent', command: 'node', args: ['-e', TEST_AGENT_SCRIPT], env: {}, mode: 'terminal', acp: false }],
@@ -67,11 +67,11 @@ async function seedTestAgent(): Promise<void> {
 }
 
 async function setProjectsFolder(dir: string): Promise<void> {
-  await browser.executeAsync(
-    (path: string, done: (err?: string) => void) => {
-      (window as unknown as { api: { setSetting: (k: string, v: string) => Promise<void> } })
+  await browser.execute(
+    (path: string) => {
+      return (window as unknown as { api: { setSetting: (k: string, v: string) => Promise<void> } })
         .api.setSetting('projectsFolder', path)
-        .then(() => done(), (e: unknown) => done(String(e)));
+        .then(() => undefined, (e: unknown) => String(e));
     },
     dir
   );
@@ -91,7 +91,8 @@ async function setProjectsFolder(dir: string): Promise<void> {
  * instead of a guessed delay.
  */
 async function closeAllTerminalsAndWaitForExit(): Promise<void> {
-  await browser.executeAsync((done: (err?: string) => void) => {
+  await browser.execute(() => new Promise<string | undefined>(resolve => {
+    const done = (err?: string): void => resolve(err);
     const api = (window as unknown as {
       api: {
         listTerminals: () => Promise<{ id: string }[]>;
@@ -121,16 +122,16 @@ async function closeAllTerminalsAndWaitForExit(): Promise<void> {
         const timer = setTimeout(() => { offExit(); done(); }, 20_000);
         void api.closeAllTerminals().catch((e: unknown) => { clearTimeout(timer); offExit(); done(String(e)); });
       }, (e: unknown) => done(String(e)));
-  });
+  }));
 }
 
 /** Closes the workspace's SQLite connection (and MCP/watcher handles) via IPC. */
 async function closeWorkspace(workspacePath: string): Promise<void> {
-  await browser.executeAsync(
-    (p: string, done: (err?: string) => void) => {
-      (window as unknown as { api: { closeWorkspace: (path: string) => Promise<void> } })
+  await browser.execute(
+    (p: string) => {
+      return (window as unknown as { api: { closeWorkspace: (path: string) => Promise<void> } })
         .api.closeWorkspace(p)
-        .then(() => done(), (e: unknown) => done(String(e)));
+        .then(() => undefined, (e: unknown) => String(e));
     },
     workspacePath
   );

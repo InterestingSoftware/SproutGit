@@ -64,7 +64,7 @@ describe('file editor workflow', () => {
     // (testRepo's .git was converted to a bare root on open, so the actual
     // checkout — and the file we just saved — lives under the managed
     // worktree directory, not testRepo itself).
-    const worktreePath = await $('[data-testid="worktree-item"]').getAttribute('data-path');
+    const worktreePath = await $('[data-testid="worktree-item"]').getAttribute('data-path') as string;
     expect(worktreePath).toBeTruthy();
 
     const savedContent = readFileSync(join(worktreePath, 'README.md'), 'utf8');

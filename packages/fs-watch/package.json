@@ -9,18 +9,18 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "dependencies": {
-    "chokidar": "^4.0.3"
+    "chokidar": "^6.0.1"
   },
   "devDependencies": {
     "@sproutgit/ts-config": "workspace:*",
     "@types/node": "^26.1.0",
-    "typescript": "npm:@typescript/native-preview@7.0.0-dev.20260701.1",
-    "vitest": "^4.1.12"
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   },
   "license": "MIT"
 }

@@ -15,9 +15,9 @@
   },
   "devDependencies": {
     "knip": "^6.57.0",
-    "oxlint": "^1.72.0",
-    "prettier": "^3.9.4",
-    "turbo": "^2.10.2"
+    "oxlint": "^1.99.0",
+    "prettier": "^3.10.3",
+    "turbo": "^2.11.17"
   },
   "packageManager": "pnpm@11.9.0",
   "engines": {

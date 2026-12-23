@@ -22,14 +22,14 @@ describe('commit message generator', () => {
     // Configure a fake generator — a Node script that ignores stdin and
     // prints a fixed message — so the test doesn't depend on a real AI CLI
     // being installed on the machine running e2e.
-    await browser.executeAsync((message: string, done: (err?: string) => void) => {
-      (window as unknown as { api: { setSetting: (k: string, v: string) => Promise<void> } })
+    await browser.execute((message: string) => {
+      return (window as unknown as { api: { setSetting: (k: string, v: string) => Promise<void> } })
         .api.setSetting('commitMessageGenerator', JSON.stringify({
           presetId: 'custom',
           command: 'node',
           args: ['-e', `console.log(${JSON.stringify(message)})`],
         }))
-        .then(() => done(), (e: unknown) => done(String(e)));
+        .then(() => undefined, (e: unknown) => String(e));
     }, GENERATED_MESSAGE);
 
     // Opening the workspace converts testRepo's `.git` into a bare root and

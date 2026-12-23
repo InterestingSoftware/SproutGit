@@ -13,10 +13,7 @@
     // Referenced only by npm package name string in app/src/main/ipc/agents.ts
     // (installed on demand as external ACP adapter binaries), never imported.
     "@agentclientprotocol/claude-agent-acp",
-    "@agentclientprotocol/codex-acp",
-    // Supplies the ambient `WebdriverIO` namespace used for the config type
-    // in e2e/wdio.conf.ts, never imported directly.
-    "@wdio/types"
+    "@agentclientprotocol/codex-acp"
   ],
   "workspaces": {
     "app": {
@@ -25,7 +22,9 @@
         // Ambient .d.ts files are never imported, only picked up by tsconfig.
         "src/main/env.d.ts",
         "src/renderer/types-compat.d.ts",
-        "src/renderer/window.d.ts"
+        "src/renderer/window.d.ts",
+        // Spawned as a child process by path in the ACP tests, never imported.
+        "src/main/ipc/__tests__/fixtures/*.mjs"
       ]
     },
     "e2e": {

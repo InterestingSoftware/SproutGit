@@ -19,11 +19,11 @@ const TEST_AGENT_ROSTER = {
 };
 
 async function seedTestAgent(): Promise<void> {
-  await browser.executeAsync(
-    (roster: unknown, done: (err?: string) => void) => {
-      (window as unknown as { api: { saveAgentRoster: (r: unknown) => Promise<void> } })
+  await browser.execute(
+    (roster: unknown) => {
+      return (window as unknown as { api: { saveAgentRoster: (r: unknown) => Promise<void> } })
         .api.saveAgentRoster(roster)
-        .then(() => done(), (e: unknown) => done(String(e)));
+        .then(() => undefined, (e: unknown) => String(e));
     },
     TEST_AGENT_ROSTER
   );
@@ -31,10 +31,10 @@ async function seedTestAgent(): Promise<void> {
 
 /** Kill every live PTY session so a leftover agent process can't starve later specs. */
 async function closeAllTerminals(): Promise<void> {
-  await browser.executeAsync((done: (err?: string) => void) => {
-    (window as unknown as { api: { closeAllTerminals: () => Promise<void> } })
+  await browser.execute(() => {
+    return (window as unknown as { api: { closeAllTerminals: () => Promise<void> } })
       .api.closeAllTerminals()
-      .then(() => done(), (e: unknown) => done(String(e)));
+      .then(() => undefined, (e: unknown) => String(e));
   });
 }
 
@@ -109,7 +109,7 @@ describe('agent sessions dashboard', () => {
     const assertNoErrors = monitorErrors();
     await gotoHash(`/workspace?path=${encodeURIComponent(testRepo)}`);
 
-    const firstBranch = await $('[data-testid="worktree-item"][data-active="true"]').getAttribute('data-branch');
+    const firstBranch = await $('[data-testid="worktree-item"][data-active="true"]').getAttribute('data-branch') as string;
     await $('[data-testid="btn-launch-agent"]').click();
     await expect($('[data-testid="agent-badge"]')).toBeDisplayed();
 

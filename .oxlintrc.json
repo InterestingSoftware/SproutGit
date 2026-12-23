@@ -16,7 +16,10 @@
     "prefer-const": "warn",
     "react/react-in-jsx-scope": "off",
     "react/rules-of-hooks": "error",
-    "react/jsx-key": "error"
+    "react/jsx-key": "error",
+    "react/set-state-in-effect": "warn",
+    "react/refs": "warn",
+    "react/purity": "warn"
   },
   "plugins": ["react"],
   "categories": {
