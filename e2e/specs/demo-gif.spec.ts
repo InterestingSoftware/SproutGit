@@ -164,21 +164,21 @@ const TEST_AGENT_ROSTER = {
 };
 
 async function seedTestAgent(): Promise<void> {
-  await browser.executeAsync(
-    (roster: unknown, done: (err?: string) => void) => {
-      (window as unknown as { api: { saveAgentRoster: (r: unknown) => Promise<void> } })
+  await browser.execute(
+    (roster: unknown) => {
+      return (window as unknown as { api: { saveAgentRoster: (r: unknown) => Promise<void> } })
         .api.saveAgentRoster(roster)
-        .then(() => done(), (e: unknown) => done(String(e)));
+        .then(() => undefined, (e: unknown) => String(e));
     },
     TEST_AGENT_ROSTER
   );
 }
 
 async function closeAllTerminals(): Promise<void> {
-  await browser.executeAsync((done: (err?: string) => void) => {
-    (window as unknown as { api: { closeAllTerminals: () => Promise<void> } })
+  await browser.execute(() => {
+    return (window as unknown as { api: { closeAllTerminals: () => Promise<void> } })
       .api.closeAllTerminals()
-      .then(() => done(), (e: unknown) => done(String(e)));
+      .then(() => undefined, (e: unknown) => String(e));
   });
 }
 

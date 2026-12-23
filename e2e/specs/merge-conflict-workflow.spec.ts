@@ -73,7 +73,7 @@ describe('merge conflict resolution workflow', () => {
 
     await gotoHash(`/workspace?path=${encodeURIComponent(testRepo)}`);
     await expect($('[data-testid="worktree-item"]')).toBeDisplayed();
-    const worktreePath = await $('[data-testid="worktree-item"]').getAttribute('data-path');
+    const worktreePath = await $('[data-testid="worktree-item"]').getAttribute('data-path') as string;
     expect(worktreePath).toBeTruthy();
 
     await createConflict(worktreePath);

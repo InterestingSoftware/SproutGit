@@ -11,22 +11,22 @@
     "./schema/workspace": "./src/schema/workspace.ts"
   },
   "scripts": {
-    "typecheck": "tsgo --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "dependencies": {
     "@sproutgit/types": "workspace:*",
-    "drizzle-orm": "^0.45.2"
+    "drizzle-orm": "^0.45.4"
   },
   "devDependencies": {
     "@sproutgit/ts-config": "workspace:*",
-    "@types/better-sqlite3": "^7.6.13",
+    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.1.0",
-    "better-sqlite3": "^12.11.1",
-    "drizzle-kit": "^0.31.10",
-    "typescript": "npm:@typescript/native-preview@7.0.0-dev.20260630.1",
-    "vitest": "^4.1.12"
+    "better-sqlite3": "^13.2.0",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   },
   "license": "MIT"
 }

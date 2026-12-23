@@ -101,14 +101,14 @@ export async function cleanupRepo(dir: string): Promise<void> {
  */
 export async function closeAndCleanup(workspacePath: string): Promise<void> {
   await goHome();
-  // browser.execute() does NOT await Promises — use executeAsync so the
-  // WebDriver call blocks until the IPC round-trip actually completes and
+  // browser.execute() awaits the returned Promise, so the WebDriver call
+  // blocks until the IPC round-trip actually completes and
   // the SQLite connection is closed before we attempt to delete on Windows.
-  await browser.executeAsync(
-    (p: string, done: (err?: string) => void) => {
-      (window as unknown as { api: { closeWorkspace: (path: string) => Promise<void> } })
+  await browser.execute(
+    (p: string) => {
+      return (window as unknown as { api: { closeWorkspace: (path: string) => Promise<void> } })
         .api.closeWorkspace(p)
-        .then(() => done(), (e: unknown) => done(String(e)));
+        .then(() => undefined, (e: unknown) => String(e));
     },
     workspacePath
   );

@@ -79,7 +79,7 @@ describe('.issuetracker support', () => {
     await $('[data-testid="btn-create-worktree"]').click();
     const worktreeItem = $(`[data-testid="worktree-item"][data-branch="${branchName}"]`);
     await expect(worktreeItem).toBeDisplayed();
-    const worktreePath = await worktreeItem.getAttribute('data-path');
+    const worktreePath = await worktreeItem.getAttribute('data-path') as string;
 
     const meta = await browser.execute(
       (ws: string, wt: string) => (window as any).api.getWorktreeMeta(ws, wt),

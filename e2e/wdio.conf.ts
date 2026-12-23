@@ -40,7 +40,7 @@ export const config: WebdriverIO.Config = {
   capabilities: [
     {
       browserName: 'electron',
-      // wdio-electron-service capability options (not yet in the base WDIO types)
+      // @wdio/electron-service capability options (not yet in the base WDIO types)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       'wdio:electronServiceOptions': {
         appBinaryPath: electronBinary,
@@ -71,6 +71,10 @@ export const config: WebdriverIO.Config = {
       },
     } as any,
   ],
+
+  // The specs rely on $() returning the first match (e.g. commit rows, worktree
+  // items); WebdriverIO 10 otherwise throws when a selector matches several.
+  strictSelectors: false,
 
   logLevel: 'info',
   bail: 0,

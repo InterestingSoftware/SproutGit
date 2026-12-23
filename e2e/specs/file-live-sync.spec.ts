@@ -19,7 +19,7 @@ describe('file live-sync workflow', () => {
     await gotoHash(`/workspace?path=${encodeURIComponent(testRepo)}`);
     await expect($('//*[contains(@class,"sg-tab") and contains(.,"Graph")]')).toBeDisplayed();
     await expect($('[data-testid="worktree-item"]')).toBeDisplayed();
-    const worktreePath = await $('[data-testid="worktree-item"]').getAttribute('data-path');
+    const worktreePath = await $('[data-testid="worktree-item"]').getAttribute('data-path') as string;
 
     await $('[data-testid="tab-files"]').click();
     await $('[data-testid="file-tree-file"][data-path="README.md"]').click();
@@ -52,7 +52,7 @@ describe('file live-sync workflow', () => {
     await gotoHash(`/workspace?path=${encodeURIComponent(testRepo)}`);
     await expect($('//*[contains(@class,"sg-tab") and contains(.,"Graph")]')).toBeDisplayed();
     await expect($('[data-testid="worktree-item"]')).toBeDisplayed();
-    const worktreePath = await $('[data-testid="worktree-item"]').getAttribute('data-path');
+    const worktreePath = await $('[data-testid="worktree-item"]').getAttribute('data-path') as string;
 
     await $('[data-testid="tab-files"]').click();
     await $('[data-testid="file-tree-file"][data-path="README.md"]').click();

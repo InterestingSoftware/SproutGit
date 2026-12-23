@@ -193,7 +193,7 @@ describe('AGENT_TEST', () => {
   });
 
   it('performs a real ACP initialize handshake for an ad-hoc acp-flagged agent and reports its capabilities', async () => {
-    const EXAMPLE_AGENT_PATH = join(process.cwd(), 'node_modules/@agentclientprotocol/sdk/dist/examples/agent.js');
+    const EXAMPLE_AGENT_PATH = join(process.cwd(), 'src/main/ipc/__tests__/fixtures/example-acp-agent.mjs');
     const handler = getHandler(configDb);
     const result = await handler({ name: 'Example Agent', command: process.execPath, args: [EXAMPLE_AGENT_PATH], acp: true });
 

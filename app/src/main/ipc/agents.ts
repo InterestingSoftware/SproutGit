@@ -13,7 +13,7 @@ import { BrowserWindow } from 'electron';
 import { execFile, spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { Readable, Writable } from 'node:stream';
-import { ClientSideConnection, ndJsonStream, PROTOCOL_VERSION, type AgentCapabilities, type Client } from '@agentclientprotocol/sdk';
+import { client, methods, ndJsonStream, PROTOCOL_VERSION, type AgentCapabilities } from '@agentclientprotocol/sdk';
 import { IPC, ACP_PRESET_TOKENS } from '@sproutgit/types';
 import type { AcpAdapterStatus, AgentRosterEntry, AgentRoster, AgentTestInput, IssueTrackerPattern, ToolTestResult } from '@sproutgit/types';
 import { openWorkspaceDb, eq, getAgentRoster, saveAgentRoster, resolveRosterAgent, type ConfigDb } from '@sproutgit/database';
@@ -276,13 +276,9 @@ async function runAcpHandshakeTest(spec: AcpPresetInfo, resolvedBin: string, env
 
   try {
     const stream = ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout));
-    // initialize() never sends session/update or requestPermission -- these
-    // handlers exist only to satisfy the Client interface.
-    const noopClient: Client = {
-      sessionUpdate: () => undefined,
-      requestPermission: () => Promise.resolve({ outcome: { outcome: 'cancelled' } }),
-    };
-    const connection = new ClientSideConnection(() => noopClient, stream);
+    // No handlers needed: the agent sends no session updates or permission
+    // requests before a session exists.
+    const connection = client({ name: 'SproutGit' }).connect(stream);
 
     const earlyExit = new Promise<never>((_, reject) => {
       child.once('error', err => reject(err));
@@ -291,7 +287,7 @@ async function runAcpHandshakeTest(spec: AcpPresetInfo, resolvedBin: string, env
     earlyExit.catch(() => undefined);
 
     const response = await Promise.race([
-      connection.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} }),
+      connection.agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} }),
       earlyExit,
     ]);
 

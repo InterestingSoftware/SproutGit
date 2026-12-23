@@ -40,7 +40,7 @@ app.setName('SproutGit');
 // In e2e test mode: use a per-PID directory for the config database so parallel
 // test instances don't share SQLite state.  We deliberately do NOT call
 // app.setPath('userData', ...) here because that overrides the --user-data-dir
-// flag injected by ChromeDriver/wdio-electron-service, which breaks DevTools
+// flag injected by ChromeDriver/@wdio/electron-service, which breaks DevTools
 // port detection and causes the entire WebDriver session to time out.
 //
 // Detection: check both the env var (set by the wdio runner process) and the
@@ -182,12 +182,14 @@ function createWindow(): BrowserWindow {
   win.once('ready-to-show', () => {
     if (isE2EMode) {
       // showInactive() renders the window without activating/focusing the app,
-      // opacity 0 keeps it invisible on-screen, and ignoring mouse events stops
-      // it from hijacking clicks meant for whatever's actually on screen.
+      // near-zero opacity keeps it effectively invisible on-screen (exactly 0
+      // makes Electron 45 throttle rendering to ~1 frame/s), and ignoring mouse
+      // events stops it from hijacking clicks meant for whatever's actually on
+      // screen.
       // CDP screenshots still work because they capture the renderer's backing
       // store, not screen pixels. (macOS clamps off-screen x/y back on-screen,
       // so position tricks don't work — this is the reliable alternative.)
-      win.setOpacity(0);
+      win.setOpacity(0.01);
       win.setIgnoreMouseEvents(true);
       win.showInactive();
     } else {

@@ -1,7 +1,7 @@
 /**
  * Integration test against a *real* ACP agent process — not a mock/stub.
- * `@agentclientprotocol/sdk` (an existing dependency) ships a minimal example
- * agent at dist/examples/agent.js that requires no credentials and walks
+ * fixtures/example-acp-agent.mjs is a minimal agent built on
+ * `@agentclientprotocol/sdk` that requires no credentials and walks
  * through text streaming, a no-permission tool call, and a permission-gated
  * tool call. Spawning it for real and driving it through the exact
  * `translateSessionUpdate`/`translatePermissionRequest` functions chat.ts
@@ -12,11 +12,11 @@ import { describe, it, expect, afterEach } from 'vitest';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 import { join } from 'node:path';
-import { ClientSideConnection, ndJsonStream, PROTOCOL_VERSION, type Client, type RequestPermissionResponse } from '@agentclientprotocol/sdk';
+import { client, methods, ndJsonStream, PROTOCOL_VERSION, type RequestPermissionResponse } from '@agentclientprotocol/sdk';
 import type { ChatPermissionRequest, ChatStreamEvent, ChatToolUse } from '@sproutgit/types';
 import { translatePermissionRequest, translateSessionUpdate, type TurnState } from '../chat-acp-events.js';
 
-const EXAMPLE_AGENT_PATH = join(process.cwd(), 'node_modules/@agentclientprotocol/sdk/dist/examples/agent.js');
+const EXAMPLE_AGENT_PATH = join(process.cwd(), 'src/main/ipc/__tests__/fixtures/example-acp-agent.mjs');
 
 function textOf(events: ChatStreamEvent[]): string {
   return events
@@ -52,23 +52,22 @@ describe('chat ACP integration (real example agent process)', () => {
     const events: ChatStreamEvent[] = [];
     const turn: TurnState = { messageId: null, messageIdSeq: { current: 0 } };
 
-    const client: Client = {
-      sessionUpdate: notification => {
-        events.push(...translateSessionUpdate(notification.update, turn));
-      },
-      requestPermission: params => {
+    const { agent } = client({ name: 'test-client' })
+      .onNotification(methods.client.session.update, ({ params }) => {
+        events.push(...translateSessionUpdate(params.update, turn));
+      })
+      .onRequest(methods.client.session.requestPermission, ({ params }) => {
         events.push(translatePermissionRequest('test-request', params));
         const allowOption = params.options.find(o => o.kind === 'allow_once');
         if (!allowOption) throw new Error('example agent did not offer an allow_once option');
         return Promise.resolve<RequestPermissionResponse>({ outcome: { outcome: 'selected', optionId: allowOption.optionId } });
-      },
-    };
+      })
+      .connect(stream);
 
-    const connection = new ClientSideConnection(() => client, stream);
-    await connection.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
-    const { sessionId } = await connection.newSession({ cwd: process.cwd(), mcpServers: [] });
+    await agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
+    const { sessionId } = await agent.request(methods.agent.session.new, { cwd: process.cwd(), mcpServers: [] });
 
-    const response = await connection.prompt({ sessionId, prompt: [{ type: 'text', text: 'Please make the change.' }] });
+    const response = await agent.request(methods.agent.session.prompt, { sessionId, prompt: [{ type: 'text', text: 'Please make the change.' }] });
 
     expect(response.stopReason).toBe('end_turn');
     expect(textOf(events)).toContain("I'll help you with that");
@@ -100,21 +99,20 @@ describe('chat ACP integration (real example agent process)', () => {
     const events: ChatStreamEvent[] = [];
     const turn: TurnState = { messageId: null, messageIdSeq: { current: 0 } };
 
-    const client: Client = {
-      sessionUpdate: notification => {
-        events.push(...translateSessionUpdate(notification.update, turn));
-      },
-      requestPermission: params => {
+    const { agent } = client({ name: 'test-client' })
+      .onNotification(methods.client.session.update, ({ params }) => {
+        events.push(...translateSessionUpdate(params.update, turn));
+      })
+      .onRequest(methods.client.session.requestPermission, ({ params }) => {
         const rejectOption = params.options.find(o => o.kind === 'reject_once');
         if (!rejectOption) throw new Error('example agent did not offer a reject_once option');
         return Promise.resolve<RequestPermissionResponse>({ outcome: { outcome: 'selected', optionId: rejectOption.optionId } });
-      },
-    };
+      })
+      .connect(stream);
 
-    const connection = new ClientSideConnection(() => client, stream);
-    await connection.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
-    const { sessionId } = await connection.newSession({ cwd: process.cwd(), mcpServers: [] });
-    const response = await connection.prompt({ sessionId, prompt: [{ type: 'text', text: 'Please make the change.' }] });
+    await agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
+    const { sessionId } = await agent.request(methods.agent.session.new, { cwd: process.cwd(), mcpServers: [] });
+    const response = await agent.request(methods.agent.session.prompt, { sessionId, prompt: [{ type: 'text', text: 'Please make the change.' }] });
 
     expect(response.stopReason).toBe('end_turn');
     expect(textOf(events)).toContain('I understand you prefer not to make that change');
