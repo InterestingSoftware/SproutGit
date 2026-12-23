@@ -18,7 +18,8 @@ overrides:
   'minimatch@>=7.0.0 <11.0.8': ^11.0.8 # app-builder-lib, @electron/universal, mocha, readdir-glob
   'parse5@>=7.0.0 <8.1.1': ^8.1.1      # cheerio
   'plist@<5.0.1': ^5.0.1               # app-builder-lib, @electron/osx-sign, @electron/universal
-  'tar@<8.0.2': ^8.0.2                 # app-builder-lib, node-gyp
+  'node-gyp@<13.2.0': ^13.2.0          # @electron/rebuild; older versions break with tar 8
+  'tar@<8.0.2': ^8.0.2                 # app-builder-lib
 allowBuilds:
   better-sqlite3: true
   edgedriver: false
