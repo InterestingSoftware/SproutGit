@@ -213,6 +213,9 @@ jobs:
           else
             pnpm exec electron-builder --${{ matrix.platform }} --${{ matrix.arch }} --publish never
           fi
+      - name: Check macOS app architectures
+        if: matrix.platform == 'mac'
+        run: bash .github/scripts/check-mac-binaries.sh app/dist-electron
       - uses: actions/upload-artifact@v7
         with:
           name: SproutGit-${{ matrix.platform }}-${{ matrix.arch }}
