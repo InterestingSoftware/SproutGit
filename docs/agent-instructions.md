@@ -359,6 +359,10 @@ Full E2E simulation on Apple Silicon (arm64 Mac) is **not feasible** locally:
 - **Headless display**: Electron requires a display server on Linux. Wrap the E2E command with `xvfb-run --auto-servernum --server-args="-screen 0 1280x800x24"` and ensure `xvfb` is installed in the apt-get step.
 - **Sandbox**: pass `--no-sandbox --disable-setuid-sandbox` to Electron in CI (already in `wdio.conf.ts`).
 
+### Jobs that never get a runner
+
+GitHub sometimes has no free macOS runner and cancels the queued job after about 15 minutes, which skips the release. `.github/workflows/retry-unacquired-jobs.yml` re-runs such jobs on `main` up to 5 times, then opens an issue. It does not retry a run in which a job really failed.
+
 ### Proving a Linux-specific hang locally (arm64 Docker)
 
 To confirm whether a code path causes a main-process freeze on Linux with D-Bus present, use the cached `sproutgit-dbus-proof-arm64:latest` Docker image:
