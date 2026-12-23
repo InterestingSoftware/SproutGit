@@ -7,7 +7,7 @@ import { trackGitOperation } from './pending-ops.js';
 
 const execFileAsync = promisify(execFile);
 
-const IS_DEV = process.env['NODE_ENV'] === 'development' || !!process.env['SG_E2E_TRACE'];
+const IS_DEV = process.env['NODE_ENV'] === 'development';
 
 /**
  * simple-git 4 strips every inherited `GIT_*` variable (plus `SSH_ASKPASS`,

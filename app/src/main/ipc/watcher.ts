@@ -20,7 +20,6 @@ import { watch } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { watchRecursive, closeWatcher } from '@sproutgit/fs-watch';
 import { isNoisyGitAdminPath } from '../git-watch-filter.js';
-import { log } from '../telemetry.js';
 import { handle } from './handle.js';
 
 type Closable = { close: () => void | Promise<void> };
@@ -79,10 +78,7 @@ function watchPath(
     const headWatcher = watch(
       join(repoPath, 'HEAD'),
       { persistent: false },
-      () => {
-        if (process.env['SG_E2E_TRACE']) log.info('[trace:watch] HEAD');
-        emitWorktreeChanged();
-      },
+      () => emitWorktreeChanged(),
     );
     watchers.push(headWatcher);
   } catch { /* path may not exist */ }
@@ -90,10 +86,7 @@ function watchPath(
   // Watch refs recursively for new commits / remote updates. Uses the
   // cross-platform watchRecursive helper (native fs.watch on macOS/Windows,
   // chokidar on Linux, where native recursive watching throws).
-  const refsWatcher = watchRecursive(join(repoPath, 'refs'), (event, p) => {
-    if (process.env['SG_E2E_TRACE']) log.info(`[trace:watch] refs ${event} ${p}`);
-    emitRefsChanged();
-  }, isNoisyGitAdminPath);
+  const refsWatcher = watchRecursive(join(repoPath, 'refs'), () => emitRefsChanged(), isNoisyGitAdminPath);
   if (refsWatcher) watchers.push(refsWatcher);
 
   try {
@@ -122,7 +115,6 @@ function watchPath(
     worktreesRoot,
     (event, changedPath) => {
       if (event === 'change' && dirname(changedPath) === worktreesRoot) return;
-      if (process.env['SG_E2E_TRACE']) log.info(`[trace:watch] worktrees ${event} ${changedPath}`);
       emitWorktreeChanged();
     },
     isNoisyGitAdminPath,
