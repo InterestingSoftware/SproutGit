@@ -1,0 +1,38 @@
+name: Retry jobs that never got a runner
+
+# When GitHub has no free (usually macOS) runner, it cancels the queued job
+# after about 15 minutes and the release job is skipped. This re-runs those jobs
+# on main and opens an issue if a runner still can't be found.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  retry:
+    name: Retry, then alert
+    # Only the first attempt starts this job; it follows the later ones itself.
+    if: >-
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      actions: write    # re-run jobs
+      checks: read      # read why a job was cancelled
+      contents: read    # checkout, and find main's latest commit
+      issues: write     # open the alert issue
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: bash .github/scripts/retry-unacquired-jobs.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
