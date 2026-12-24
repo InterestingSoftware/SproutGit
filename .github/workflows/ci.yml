@@ -350,7 +350,21 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           path: artifacts
-          merge-multiple: true
+      # The x64 and arm64 Windows builds each write a latest.yml that lists only
+      # their own installer, and a release can hold just one. List both in it, so
+      # the updater picks the one for the PC it runs on. x64 stays first because
+      # the updater falls back to the first entry.
+      - name: Combine the Windows update files
+        run: |
+          x64=artifacts/SproutGit-win-x64/latest.yml
+          arm64=artifacts/SproutGit-win-arm64/latest.yml
+          if [ "$(yq .version "$x64")" != "$(yq .version "$arm64")" ]; then
+            echo "::error::The Windows update files are for different versions"
+            exit 1
+          fi
+          arm64="$arm64" yq -i '.files += load(strenv(arm64)).files' "$x64"
+          rm "$arm64"
+          cat "$x64"
       - uses: softprops/action-gh-release@v3
         with:
           tag_name: v${{ needs.version.outputs.version }}
