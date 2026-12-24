@@ -86,8 +86,12 @@
   opacity: 0.4;
 }
 
+/* driver.js focuses this button on every step, so :focus is listed here to
+   outrank the generic footer-btn:focus background above. */
 .sg-tour-popover .driver-popover-next-btn,
-.sg-tour-popover .driver-popover-done-btn {
+.sg-tour-popover .driver-popover-next-btn:focus,
+.sg-tour-popover .driver-popover-done-btn,
+.sg-tour-popover .driver-popover-done-btn:focus {
   background: var(--sg-primary);
   border-color: var(--sg-primary);
   color: #fff;
@@ -96,6 +100,10 @@
 .sg-tour-popover .driver-popover-done-btn:hover {
   background: var(--sg-primary-hover);
   border-color: var(--sg-primary-hover);
+}
+.sg-tour-popover .driver-popover-footer-btn:focus-visible {
+  outline: 2px solid var(--sg-primary);
+  outline-offset: 2px;
 }
 
 /* Retint only the arrow's visible edge — the other three are already
