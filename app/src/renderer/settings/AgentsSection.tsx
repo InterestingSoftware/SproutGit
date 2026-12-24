@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "../api.js";
 import { useEffect, useRef, useState } from "react";
-import { ACP_CAPABLE_TOKENS } from "@sproutgit/types";
+import { isAcpCapableCommand } from "@sproutgit/types";
 import type {
   AcpAdapterStatus,
   AgentInvocationMode,
@@ -28,6 +28,8 @@ import { tokenizeCommand } from "./command-tokenize.js";
 
 interface Props {
   onToast: (msg: string, variant?: ToastData["variant"]) => void;
+  /** Called with the roster once loaded and after every change, so sibling sections can offer the same agents. */
+  onRosterChange?: (roster: AgentRoster) => void;
 }
 
 /** Known agent CLI presets — quick-add buttons that append a roster entry. */
@@ -38,22 +40,6 @@ const AGENT_PRESETS: { id: string; name: string; command: string; supportsIntegr
   { id: "codex", name: "Codex CLI", command: "codex", supportsIntegrated: true },
   { id: "gemini", name: "Gemini CLI", command: "gemini", supportsIntegrated: true },
 ];
-
-/** The set of command basenames recognized as ACP-capable, shared with the main process's ACP_PRESETS table via @sproutgit/types so the two can't drift apart. */
-const ACP_CAPABLE_TOKEN_SET = new Set(ACP_CAPABLE_TOKENS);
-
-/**
- * Mirrors the main process's commandSupportsIntegratedMode(). `command` is
- * always just the binary (args live separately), so this takes the path's
- * basename directly rather than splitting on whitespace first — a
- * whitespace split would break an absolute path containing spaces (common
- * on Windows, e.g. `C:\Program Files\...\claude.exe`).
- */
-function commandSupportsIntegratedMode(command: string): boolean {
-  const trimmed = command.trim().replace(/^["']|["']$/g, "");
-  const token = trimmed.split(/[\\/]/).pop()?.toLowerCase() ?? "";
-  return ACP_CAPABLE_TOKEN_SET.has(token);
-}
 
 /** Splits a stored command string into a binary + args — see tokenizeCommand(). */
 function splitCommand(raw: string): { command: string; args: string[] } {
@@ -159,12 +145,13 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
   const installingLabelRef = useRef<string>("Adapter");
 
   const draftCommand = splitCommand(customCommand).command;
-  const integratedSupported = commandSupportsIntegratedMode(draftCommand) || acp;
-  const isRecognizedPreset = commandSupportsIntegratedMode(draftCommand);
+  const integratedSupported = isAcpCapableCommand(draftCommand) || acp;
+  const isRecognizedPreset = isAcpCapableCommand(draftCommand);
 
-  // Integrated mode can't start without its adapter, so offer the install
-  // without making the user open the editor to find it.
-  const showAdapterRow = adapterStatus && (editing || (agent.mode === "integrated" && !adapterStatus.installed));
+  // Chat, "New from idea" and commit messages all need the adapter, whichever
+  // mode the agent is in, so offer the install without making the user open
+  // the editor to find it.
+  const showAdapterRow = adapterStatus && (editing || !adapterStatus.installed);
 
   function refreshAdapterStatus() {
     void api.getAcpAdapterStatus(agent.id).then(setAdapterStatus).catch(() => setAdapterStatus(null));
@@ -203,7 +190,7 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
 
   async function save() {
     const { command, args } = splitCommand(customCommand);
-    const safeAcp = commandSupportsIntegratedMode(command) || acp;
+    const safeAcp = isAcpCapableCommand(command) || acp;
     const safeMode: AgentInvocationMode = safeAcp ? mode : "terminal";
     const updated: AgentRosterEntry = {
       ...agent,
@@ -212,7 +199,7 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
       args,
       env: pairsToEnv(envPairs),
       mode: safeMode,
-      acp: commandSupportsIntegratedMode(command) ? true : acp,
+      acp: isAcpCapableCommand(command) ? true : acp,
     };
     try {
       await onSave(updated);
@@ -224,7 +211,7 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
 
   async function runTest() {
     const { command, args } = splitCommand(customCommand);
-    const input: AgentTestInput = { name: name.trim() || command, command, args, env: pairsToEnv(envPairs), acp: commandSupportsIntegratedMode(command) || acp };
+    const input: AgentTestInput = { name: name.trim() || command, command, args, env: pairsToEnv(envPairs), acp: isAcpCapableCommand(command) || acp };
     setTesting(true);
     setTestResult(null);
     try {
@@ -354,7 +341,7 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
             ) : (
               <>
                 <span className="text-(--sg-text-faint)">
-                  {adapterStatus.label} ACP mode needs a separate adapter (~{adapterStatus.approxSizeMb}MB) — not installed.
+                  Chat and AI features need a separate {adapterStatus.label} adapter (~{adapterStatus.approxSizeMb}MB) — not installed.
                 </span>
                 {adapterStatus.npmAvailable ? (
                   <button
@@ -487,7 +474,7 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
   );
 }
 
-export function AgentsSection({ onToast }: Props) {
+export function AgentsSection({ onToast, onRosterChange }: Props) {
   const [roster, setRoster] = useState<AgentRoster | null>(null);
   const [loading, setLoading] = useState(true);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -495,15 +482,20 @@ export function AgentsSection({ onToast }: Props) {
   useEffect(() => {
     void api
       .getAgentRoster()
-      .then(setRoster)
+      .then(loaded => {
+        setRoster(loaded);
+        onRosterChange?.(loaded);
+      })
       .catch(() => undefined)
       .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function persist(next: AgentRoster) {
     // Saved first: rows look up their ACP adapter from the saved roster.
     await api.saveAgentRoster(next);
     setRoster(next);
+    onRosterChange?.(next);
   }
 
   async function saveAgent(updated: AgentRosterEntry) {

@@ -178,3 +178,24 @@ export function monitorErrors(): () => Promise<void> {
     }
   };
 }
+
+/**
+ * Source of a minimal ACP agent for `node -e`, so specs can cover features
+ * that ask an agent over ACP without a real AI CLI. Speaks the wire protocol
+ * (newline-delimited JSON-RPC) directly because `-e` can't import the SDK
+ * from an arbitrary working directory. Answers every prompt with `answer`.
+ */
+export function fakeAcpAgentScript(answer: string): string {
+  return `
+const send = m => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\\n');
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line);
+  if (method === 'initialize') send({ id, result: { protocolVersion: params.protocolVersion, agentCapabilities: {} } });
+  if (method === 'session/new') send({ id, result: { sessionId: 'e2e' } });
+  if (method === 'session/prompt') {
+    send({ method: 'session/update', params: { sessionId: 'e2e', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ${JSON.stringify(answer)} } } } });
+    send({ id, result: { stopReason: 'end_turn' } });
+  }
+});
+`;
+}

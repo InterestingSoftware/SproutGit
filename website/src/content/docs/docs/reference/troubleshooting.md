@@ -64,10 +64,10 @@ Kiro, and Cursor. Anything else can still run in **Terminal** mode, which
 works for any CLI. See
 [Setting up a coding agent](/docs/guides/coding-agents/#terminal-vs-integrated-mode).
 
-## Integrated mode says an adapter needs installing
+## An agent's adapter isn't installed
 
-Claude Code and Codex CLI need a separate ACP adapter package before
-Integrated mode works for them. Click **Install** in the Agent row (needs
+Claude Code and Codex CLI need a separate ACP adapter package before Chat,
+**New from idea** and AI commit messages work with them. Click **Install** in the Agent row (needs
 `npm` on your `PATH`), or install manually:
 
 ```sh
