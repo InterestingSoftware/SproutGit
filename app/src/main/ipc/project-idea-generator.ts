@@ -2,7 +2,7 @@
  * New-project-from-idea generator.
  *
  * Runs the user's default configured AI agent (see @sproutgit/types
- * AgentRoster/AgentRosterEntry, Settings → AI Agents) once, non-
+ * AgentRoster/AgentRosterEntry, Settings → AI) once, non-
  * interactively, to turn a free-form pitch into a project name, tech stack,
  * and one-line description. Spawned with `execFile` (never a shell), same
  * as the commit-message generator.
@@ -28,7 +28,8 @@ import type { ConfigDb } from '@sproutgit/database';
 import { getAgentRoster, resolveRosterAgent } from '@sproutgit/database';
 import { handle } from './handle.js';
 import { log } from '../telemetry.js';
-import { splitCommand } from './tool-test-helpers.js';
+import { describeSpawnError, splitCommand } from './tool-test-helpers.js';
+import { shellPathReady } from '../shell-path.js';
 
 const GENERATE_TIMEOUT_MS = 60_000;
 
@@ -86,12 +87,13 @@ export function registerProjectIdeaGeneratorHandlers(configDb: ConfigDb): void {
 
     const agent = resolveRosterAgent(getAgentRoster(configDb));
     if (!agent.command.trim()) {
-      return { error: 'No AI agent configured. Set one in Settings → AI Agents.' };
+      return { error: 'No AI agent configured. Set one in Settings → AI.' };
     }
 
     const { bin, args: leadingArgs } = splitCommand(agent.command);
     const invocation = buildInvocation(bin, [...leadingArgs, ...agent.args], `${PROMPT_PREAMBLE}${pitch}`);
 
+    await shellPathReady();
     return new Promise<ProjectIdeaGenerateResult>(resolve => {
       let child: ReturnType<typeof execFile>;
       try {
@@ -102,7 +104,8 @@ export function registerProjectIdeaGeneratorHandlers(configDb: ConfigDb): void {
           (error, stdout, stderr) => {
             if (error) {
               log.error('[projectIdea:generate] generator failed', error, stderr);
-              resolve({ error: error.killed ? `Timed out after ${GENERATE_TIMEOUT_MS / 1000}s.` : (stderr.trim() || error.message) });
+              // Some CLIs, Claude Code included, print errors such as "not logged in" to stdout.
+              resolve({ error: error.killed ? `Timed out after ${GENERATE_TIMEOUT_MS / 1000}s.` : (stderr.trim() || stdout.trim() || describeSpawnError(bin, error)) });
               return;
             }
             const parsed = extractJson(stdout);
@@ -120,7 +123,7 @@ export function registerProjectIdeaGeneratorHandlers(configDb: ConfigDb): void {
         );
       } catch (spawnErr) {
         log.error('[projectIdea:generate] failed to spawn generator', spawnErr);
-        resolve({ error: spawnErr instanceof Error ? spawnErr.message : String(spawnErr) });
+        resolve({ error: describeSpawnError(bin, spawnErr) });
         return;
       }
       // A command that doesn't read stdin (the known-preset, positional-arg

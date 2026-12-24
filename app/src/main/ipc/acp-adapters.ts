@@ -57,6 +57,12 @@ export async function resolveAcpAdapterBin(userDataPath: string, spec: AcpPreset
   return existsSync(installed) ? installed : null;
 }
 
+/** Error shown when an agent's ACP binary can't be found, with how to get it. */
+export function acpBinMissingMessage(spec: AcpPresetInfo): string {
+  if (!spec.npmPackage) return `Couldn't find "${spec.bin}" on this computer. Install it, or enter its full path in Settings → AI.`;
+  return `${spec.label}'s Integrated mode needs a separate adapter, "${spec.bin}", which isn't installed. Click Install under the agent in Settings → AI, or run: npm install -g ${spec.npmPackage}`;
+}
+
 /**
  * Installs an ACP adapter package into SproutGit's userData directory via
  * `npm install --prefix`, which works without an existing package.json at

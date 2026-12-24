@@ -23,8 +23,9 @@ import { join, basename } from 'path';
 import { manager, sessionWindows } from './terminal.js';
 import { attentionTracker } from './session-attention.js';
 import { handle } from './handle.js';
+import { shellPathReady } from '../shell-path.js';
 import { resolveCommandPath, truncate, okResult, errResult } from './tool-test-helpers.js';
-import { installAcpAdapter, resolveAcpAdapterBin } from './acp-adapters.js';
+import { acpBinMissingMessage, installAcpAdapter, resolveAcpAdapterBin } from './acp-adapters.js';
 import { workspaceDbPath } from './workspace.js';
 
 function getWorkspaceDb(workspacePath: string) {
@@ -362,11 +363,13 @@ export function registerAgentHandlers(configDb: ConfigDb, userDataPath: string):
     const roster = getAgentRoster(configDb);
     const agent = resolveRosterAgent(roster, args.agentId);
     if (!agent.command.trim()) {
-      throw new Error('No agent command configured. Set one in Settings → AI Agents.');
+      throw new Error('No agent command configured. Set one in Settings → AI.');
     }
 
     const baseEnv = await buildAgentEnv({ workspacePath: args.workspacePath, worktreePath: args.worktreePath, agentId: agent.id });
     const env = { ...baseEnv, ...agent.env };
+
+    await shellPathReady();
 
     // The agent binary is spawned directly (not through a shell). On POSIX,
     // a missing/bad command still surfaces as a normal async PTY exit. On
@@ -427,10 +430,7 @@ export function registerAgentHandlers(configDb: ConfigDb, userDataPath: string):
         ? await resolveAcpAdapterBin(userDataPath, acpSpec)
         : await resolveCommandPath(acpSpec.bin);
       if (!resolvedBin) {
-        const hint = acpSpec.npmPackage
-          ? ` Install it from Settings → AI Agents, or run: npm install -g ${acpSpec.npmPackage}`
-          : '';
-        return errResult(acpSpec.bin, `Could not find "${acpSpec.bin}" (${acpSpec.label}'s ACP mode) on PATH.${hint}`);
+        return errResult(acpSpec.bin, acpBinMissingMessage(acpSpec));
       }
       return runAcpHandshakeTest(acpSpec, resolvedBin, input.env ?? {});
     }

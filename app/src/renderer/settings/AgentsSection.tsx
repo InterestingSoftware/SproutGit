@@ -162,18 +162,22 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
   const integratedSupported = commandSupportsIntegratedMode(draftCommand) || acp;
   const isRecognizedPreset = commandSupportsIntegratedMode(draftCommand);
 
+  // Integrated mode can't start without its adapter, so offer the install
+  // without making the user open the editor to find it.
+  const showAdapterRow = adapterStatus && (editing || (agent.mode === "integrated" && !adapterStatus.installed));
+
   function refreshAdapterStatus() {
     void api.getAcpAdapterStatus(agent.id).then(setAdapterStatus).catch(() => setAdapterStatus(null));
   }
 
   useEffect(() => {
-    if (!editing) return;
     refreshAdapterStatus();
     const off = api.onAcpAdapterInstallProgress(event => {
       if (event.npmPackage !== installingPackageRef.current) return;
       setInstallMessage(event.message);
       if (event.status === "done") {
         setInstalling(false);
+        setTestResult(null); // a "not installed" failure no longer applies
         installingPackageRef.current = null;
         onToast(`${installingLabelRef.current} installed`, "success");
         refreshAdapterStatus();
@@ -185,7 +189,7 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
     });
     return () => { off(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing]);
+  }, [agent.id, agent.command]);
 
   function beginEdit() {
     setName(agent.name);
@@ -340,6 +344,46 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
         </div>
       )}
 
+      {showAdapterRow && (
+        <div className="mt-2 space-y-1" data-testid={`${testId}-acp-adapter-row`}>
+          <div className="flex items-center gap-2 text-[11px]">
+            {adapterStatus.installed ? (
+              <span className="flex items-center gap-1 text-(--sg-primary)">
+                <CheckCircle2 size={12} /> {adapterStatus.label} ACP adapter installed
+              </span>
+            ) : (
+              <>
+                <span className="text-(--sg-text-faint)">
+                  {adapterStatus.label} ACP mode needs a separate adapter (~{adapterStatus.approxSizeMb}MB) — not installed.
+                </span>
+                {adapterStatus.npmAvailable ? (
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 rounded border border-(--sg-border) px-2 py-0.5 text-[11px] text-(--sg-text-dim) disabled:opacity-50 cursor-pointer bg-transparent"
+                    onClick={installAdapter}
+                    disabled={installing}
+                    data-testid={`${testId}-btn-install-acp-adapter`}
+                  >
+                    {installing ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />}
+                    {installing ? installMessage || "Installing…" : "Install"}
+                  </button>
+                ) : (
+                  <span className="text-(--sg-danger)">npm not found on PATH — can't install automatically.</span>
+                )}
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 rounded border border-(--sg-border) px-1.5 py-0.5 text-[11px] text-(--sg-text-dim) cursor-pointer bg-transparent"
+                  onClick={refreshAdapterStatus}
+                  title="Re-check (e.g. after installing manually)"
+                >
+                  <RefreshCw size={11} />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {editing && (
         <div className="mt-3 space-y-3 border-t border-(--sg-border) pt-3">
           <div className="flex gap-2">
@@ -429,46 +473,6 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
             {isRecognizedPreset && <span className="text-[10px] text-(--sg-text-faint)">Recognized ACP preset</span>}
           </div>
 
-          {adapterStatus && (
-            <div className="space-y-1" data-testid={`${testId}-acp-adapter-row`}>
-              <div className="flex items-center gap-2 text-[11px]">
-                {adapterStatus.installed ? (
-                  <span className="flex items-center gap-1 text-(--sg-primary)">
-                    <CheckCircle2 size={12} /> {adapterStatus.label} ACP adapter installed
-                  </span>
-                ) : (
-                  <>
-                    <span className="text-(--sg-text-faint)">
-                      {adapterStatus.label} ACP mode needs a separate adapter (~{adapterStatus.approxSizeMb}MB) — not installed.
-                    </span>
-                    {adapterStatus.npmAvailable ? (
-                      <button
-                        type="button"
-                        className="inline-flex items-center gap-1 rounded border border-(--sg-border) px-2 py-0.5 text-[11px] text-(--sg-text-dim) disabled:opacity-50 cursor-pointer bg-transparent"
-                        onClick={installAdapter}
-                        disabled={installing}
-                        data-testid={`${testId}-btn-install-acp-adapter`}
-                      >
-                        {installing ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />}
-                        {installing ? installMessage || "Installing…" : "Install"}
-                      </button>
-                    ) : (
-                      <span className="text-(--sg-danger)">npm not found on PATH — can't install automatically.</span>
-                    )}
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-1 rounded border border-(--sg-border) px-1.5 py-0.5 text-[11px] text-(--sg-text-dim) cursor-pointer bg-transparent"
-                      onClick={refreshAdapterStatus}
-                      title="Re-check (e.g. after installing manually)"
-                    >
-                      <RefreshCw size={11} />
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-
           <button
             type="button"
             className="rounded border border-(--sg-border) px-3 py-1.5 text-xs text-(--sg-text) cursor-pointer bg-transparent"
@@ -497,8 +501,9 @@ export function AgentsSection({ onToast }: Props) {
   }, []);
 
   async function persist(next: AgentRoster) {
-    setRoster(next);
+    // Saved first: rows look up their ACP adapter from the saved roster.
     await api.saveAgentRoster(next);
+    setRoster(next);
   }
 
   async function saveAgent(updated: AgentRosterEntry) {

@@ -3,7 +3,7 @@ import { api } from "../api.js";
 import { reportError } from "../error-reporting.js";
 import type { AgentRoster, AgentRosterEntry } from "@sproutgit/types";
 
-/** Loads the agent roster (Settings → AI Agents) once on mount and resolves the default agent. */
+/** Loads the agent roster (Settings → AI) once on mount and resolves the default agent. */
 export function useAgentConfig() {
   const [agentRoster, setAgentRoster] = useState<AgentRoster | null>(null);
 

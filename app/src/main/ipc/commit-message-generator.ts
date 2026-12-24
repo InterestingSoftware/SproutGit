@@ -11,7 +11,9 @@ import { IPC } from '@sproutgit/types';
 import type { CommitMessageGeneratorSettings, CommitMessageGenerateResult } from '@sproutgit/types';
 import { getStagedDiff, getRecentCommitSubjects } from '@sproutgit/git';
 import { handle } from './handle.js';
+import { shellPathReady } from '../shell-path.js';
 import { log } from '../telemetry.js';
+import { describeSpawnError } from './tool-test-helpers.js';
 
 const GENERATE_TIMEOUT_MS = 90_000;
 const RECENT_COMMIT_COUNT = 10;
@@ -85,6 +87,7 @@ export function registerCommitMessageGeneratorHandlers(): void {
 
     const substitutedArgs = generatorArgs.map(a => substituteSproutgitVars(a, sproutgitEnv));
 
+    await shellPathReady();
     return new Promise<CommitMessageGenerateResult>(resolve => {
       let child: ReturnType<typeof execFile>;
       try {
@@ -104,7 +107,7 @@ export function registerCommitMessageGeneratorHandlers(): void {
                 resolve({ error: `Generator timed out after ${GENERATE_TIMEOUT_MS / 1000}s.` });
                 return;
               }
-              resolve({ error: stderr.trim() || error.message });
+              resolve({ error: stderr.trim() || describeSpawnError(command, error) });
               return;
             }
             const message = stdout.trim();
@@ -117,7 +120,7 @@ export function registerCommitMessageGeneratorHandlers(): void {
         );
       } catch (spawnErr) {
         log.error('[commitmsg:generate] failed to spawn generator', spawnErr);
-        resolve({ error: spawnErr instanceof Error ? spawnErr.message : String(spawnErr) });
+        resolve({ error: describeSpawnError(command, spawnErr) });
         return;
       }
       // A generator that doesn't read stdin (or exits early) can break the

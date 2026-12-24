@@ -27,6 +27,7 @@ import { registerProviderHandlers } from './ipc/providers.js';
 import { registerMcpHandlers } from './ipc/mcp.js';
 import { registerSessionAttentionHandlers } from './ipc/session-attention.js';
 import { registerGlobalErrorHandlers } from './global-error-handlers.js';
+import { initShellPath } from './shell-path.js';
 import { stopAllMcpServers } from './mcp-bridge.js';
 import { openConfigDb } from '@sproutgit/database';
 import { IPC } from '@sproutgit/types';
@@ -49,6 +50,10 @@ app.setName('SproutGit');
 const isE2EMode =
   process.env['SPROUTGIT_E2E'] === '1' || process.argv.includes('--sproutgit-e2e');
 const e2eDataPath = isE2EMode ? join(tmpdir(), `sg-e2e-data-${process.pid}`) : null;
+
+// Before anything spawns a user-installed CLI. Only a packaged app is opened
+// without the user's shell environment; dev and e2e runs inherit it already.
+initShellPath({ useShell: app.isPackaged && !isE2EMode });
 
 // In e2e mode, redirect electron-log to a predictable path so the WDIO runner
 // can read and surface it on test failures. This must happen before any log call.
