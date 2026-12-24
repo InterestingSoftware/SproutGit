@@ -51,7 +51,7 @@ describe('projectIdea:generate', () => {
     getAgentConfigMock.mockReturnValue({ command: '', args: [], mode: 'terminal' });
     const handler = getRegisteredHandler();
     const result = await handler({}, { pitch: 'a cli tool' });
-    expect(result).toEqual({ error: 'No AI agent configured. Set one in Settings → AI Agents.' });
+    expect(result).toEqual({ error: 'No AI agent configured. Set one in Settings → AI.' });
     expect(execFileMock).not.toHaveBeenCalled();
   });
 
@@ -107,6 +107,32 @@ describe('projectIdea:generate', () => {
 
     const [, args] = execFileMock.mock.calls[0]!;
     expect(args.slice(0, expectedLeadingArgs.length)).toEqual(expectedLeadingArgs);
+  });
+
+  it('explains a missing command instead of showing the raw spawn error', async () => {
+    getAgentConfigMock.mockReturnValue({ command: 'claude', args: [], mode: 'terminal' });
+    execFileMock.mockImplementation((_cmd, _args, _opts, callback: (...cbArgs: unknown[]) => void) => {
+      callback(Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' }), '', '');
+      return { stdin: { write: vi.fn(), end: vi.fn(), on: vi.fn() } };
+    });
+
+    const handler = getRegisteredHandler();
+    expect(await handler({}, { pitch: 'an idea' })).toEqual({
+      error: 'Couldn\'t find "claude" on this computer. Install it, or enter its full path in Settings → AI.',
+    });
+  });
+
+  it.each([
+    ['Not logged in', 'Not logged in'],
+    ['', '"claude" exited with code 1.'],
+  ])('reports a failing command without echoing the prompt (stdout: %j)', async (stdout, expected) => {
+    getAgentConfigMock.mockReturnValue({ command: 'claude', args: [], mode: 'terminal' });
+    execFileMock.mockImplementation((_cmd, _args, _opts, callback: (...cbArgs: unknown[]) => void) => {
+      callback(Object.assign(new Error('Command failed: claude -p a very long prompt'), { code: 1 }), stdout, '');
+      return { stdin: { write: vi.fn(), end: vi.fn(), on: vi.fn() } };
+    });
+
+    expect(await getRegisteredHandler()({}, { pitch: 'an idea' })).toEqual({ error: expected });
   });
 
   it('extracts a JSON object even when the agent wraps it in prose', async () => {

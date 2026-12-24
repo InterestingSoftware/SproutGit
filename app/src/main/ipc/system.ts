@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { homedir } from "node:os";
 import { resolveCommandPath, splitCommand } from "./tool-test-helpers.js";
+import { shellPathReady } from "../shell-path.js";
 import { handle } from "./handle.js";
 
 const exec = promisify(execFile);
@@ -220,6 +221,7 @@ export function registerSystemHandlers(): void {
         () => "",
       );
       const { bin, args } = splitCommand(configuredEditor.trim() || "code");
+      await shellPathReady();
       await exec(bin || "code", [...args, worktreePath]).catch(() => {
         void shell.openPath(worktreePath);
       });

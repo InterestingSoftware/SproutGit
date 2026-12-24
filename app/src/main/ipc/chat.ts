@@ -42,7 +42,7 @@ import { FINISHED_ENTRY_TTL_MS } from '../attention-tracker.js';
 import { translateSessionUpdate, translatePermissionRequest, toChatConfigOptions, type TurnState } from './chat-acp-events.js';
 import { resolveCommandPath } from './tool-test-helpers.js';
 import { getAcpLaunchSpecForAgent } from './agents.js';
-import { resolveAcpAdapterBin } from './acp-adapters.js';
+import { acpBinMissingMessage, resolveAcpAdapterBin } from './acp-adapters.js';
 
 type ChatSession = {
   id: string;
@@ -118,10 +118,7 @@ async function spawnAcpSession(agent: AgentRosterEntry, worktreePath: string, us
     ? await resolveAcpAdapterBin(userDataPath, spec)
     : await resolveCommandPath(spec.bin);
   if (!resolvedBin) {
-    const hint = spec.npmPackage
-      ? ` Install it from Settings → AI Agents, or run: npm install -g ${spec.npmPackage}`
-      : '';
-    throw new Error(`Could not find "${spec.bin}" (${spec.label}'s ACP mode) on PATH.${hint}`);
+    throw new Error(acpBinMissingMessage(spec));
   }
 
   // spawn() itself can throw synchronously for a bad binary on some
@@ -216,7 +213,7 @@ export function registerChatHandlers(configDb: ConfigDb, userDataPath: string): 
       throw new Error('The configured agent does not support Integrated (ACP) mode — use Terminal mode instead.');
     }
     if (agent.mode !== 'integrated') {
-      throw new Error('Integrated mode is not enabled for the configured agent. Switch to Integrated mode in Settings → AI Agents.');
+      throw new Error('Integrated mode is not enabled for the configured agent. Switch to Integrated mode in Settings → AI.');
     }
 
     const session = await spawnAcpSession(agent, args.worktreePath, userDataPath);
