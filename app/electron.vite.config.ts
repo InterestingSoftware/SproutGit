@@ -1,19 +1,15 @@
 import { resolve } from 'path';
 import { cpSync } from 'fs';
-import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
+import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
-// Workspace packages are ESM-only; exclude them from externalization so Vite
-// bundles them into the CJS main/preload output instead of require()-ing them.
-const WORKSPACE_PACKAGES = [
-  '@sproutgit/types',
-  '@sproutgit/database',
-  '@sproutgit/git',
-  '@sproutgit/terminal',
-  '@sproutgit/provider-github',
-  '@sproutgit/fs-watch',
-];
+// Bundle every dependency into the main/preload output except the ones listed
+// here: 'electron' comes from the runtime, and node-pty is a native module.
+// Nothing else can be require()-d from a packaged app: workspace packages are
+// raw TypeScript, which Electron won't load from node_modules, and the `files`
+// list in package.json leaves out packages that others need (such as zod).
+const RUNTIME_EXTERNALS = ['electron', 'node-pty'];
 
 /**
  * Stub plugin: replaces `better-sqlite3` with an empty class in the bundled
@@ -59,7 +55,7 @@ function copyMigrationsPlugin() {
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin({ exclude: WORKSPACE_PACKAGES }), betterSqlite3Stub(), copyMigrationsPlugin()],
+    plugins: [betterSqlite3Stub(), copyMigrationsPlugin()],
     // Baked in at build time from the CI env — lets a future signing setup
     // turn mac auto-update back on (see app/src/main/ipc/update.ts) by
     // setting this env var before `electron-vite build`, with no app source
@@ -68,24 +64,24 @@ export default defineConfig({
       __SPROUTGIT_MAC_AUTO_UPDATE_ENABLED__: JSON.stringify(process.env['SPROUTGIT_MAC_AUTO_UPDATE_ENABLED'] === 'true'),
     },
     build: {
+      externalizeDeps: false,
       watch: {
         // Also watch workspace package sources so changes there trigger a
         // main-process rebuild + Electron restart during `pnpm dev`.
         include: ['src/main/**', '../packages/*/src/**'],
       },
       rollupOptions: {
-        // 'electron' is provided by the runtime; native modules cannot be bundled.
-        external: ['electron', 'node-pty'],
+        external: RUNTIME_EXTERNALS,
         input: { index: resolve(__dirname, 'src/main/index.ts') },
         output: { format: 'cjs', entryFileNames: '[name].js' },
       },
     },
   },
   preload: {
-    plugins: [externalizeDepsPlugin({ exclude: WORKSPACE_PACKAGES })],
     build: {
+      externalizeDeps: false,
       rollupOptions: {
-        external: ['electron', 'node-pty'],
+        external: RUNTIME_EXTERNALS,
         input: { index: resolve(__dirname, 'src/preload/index.ts') },
         output: { format: 'cjs', entryFileNames: '[name].js' },
       },

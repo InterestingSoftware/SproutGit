@@ -395,6 +395,7 @@ Release notes are generated from PR descriptions. Always fill out [.github/PULL_
 
 ## Common pitfalls
 
+- **Bundle main-process dependencies** — `app/electron.vite.config.ts` bundles everything except `electron` and `node-pty`. A dependency left external can work in dev and E2E and still crash the packaged app at launch. CI launches the packaged app on every platform (`.github/scripts/smoke-test-packaged-app.mjs`).
 - **`node:sqlite` not `better-sqlite3`** — the Electron-bundled SQLite is used; `better-sqlite3` is stubbed out with `betterSqlite3Stub` in `electron.vite.config.ts`.
 - **Hash router** — use TanStack Router's `useNavigate()` / link components; don't manipulate `window.location` directly except in non-React contexts.
 - **Menu required on macOS** — always ensure `Menu.setApplicationMenu()` is called or clipboard shortcuts (Cmd+C/V/Z/X) will not work.
