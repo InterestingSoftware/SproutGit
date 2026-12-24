@@ -19,7 +19,10 @@ describe('removeLegacyAiProviderData', () => {
     db = openConfigDb(join(dir, 'config.db'));
     db.insert(settings).values([{ key: 'aiProviders', value: '[]' }, { key: 'theme', value: 'dark' }]).run();
   });
-  afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
+  afterEach(() => {
+    db.close(); // Windows can't delete an open database file.
+    rmSync(dir, { recursive: true, force: true });
+  });
 
   it('deletes saved keys and provider settings, and leaves other settings alone', () => {
     writeFileSync(keyFile(), 'secret');
