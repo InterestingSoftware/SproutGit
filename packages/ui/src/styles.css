@@ -1,6 +1,6 @@
 /* ==========================================================================
    SproutGit Global Styles
-   Ported exactly from old/src/app.css — all --sg-* design tokens preserved.
+   Source of truth for every --sg-* design token.
    ========================================================================== */
 
 /* ── Fonts ── */
@@ -138,16 +138,6 @@ code, pre, kbd, samp {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: var(--sg-border); border-radius: 3px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--sg-text-faint); }
-
-.sg-scrollbar-visible {
-  overflow-x: auto !important;
-  scrollbar-width: thin;
-  scrollbar-color: var(--sg-border) var(--sg-surface);
-}
-.sg-scrollbar-visible::-webkit-scrollbar { height: 5px; }
-.sg-scrollbar-visible::-webkit-scrollbar-track { background: var(--sg-surface); }
-.sg-scrollbar-visible::-webkit-scrollbar-thumb { background: var(--sg-border); border-radius: 3px; }
-.sg-scrollbar-visible::-webkit-scrollbar-thumb:hover { background: var(--sg-text-faint); }
 
 /* ── Animations ── */
 @keyframes sg-fade-in {

@@ -30,11 +30,18 @@ pnpm dev
 
 ```bash
 pnpm dev              # Start Electron app with hot-reload (electron-vite)
-pnpm build            # Production build → app/dist-electron/
+pnpm build            # Compile every package and the app → app/out/
 pnpm typecheck        # TypeScript typecheck across all packages
 pnpm lint             # oxlint
 pnpm test             # Unit tests (Vitest)
-pnpm test:e2e         # WebdriverIO E2E tests (requires a production build first)
+pnpm test:e2e         # WebdriverIO E2E tests (run `pnpm build --filter=@sproutgit/app` first)
+pnpm knip             # Find unused files, exports and dependencies
+```
+
+To run lint and typecheck before every commit, opt in to the pre-commit hook once per clone:
+
+```bash
+git config core.hooksPath .husky/_
 ```
 
 ---
@@ -48,12 +55,26 @@ packages/
   git/                ← simple-git wrapper — all Git operations live here
   database/           ← Drizzle ORM + node:sqlite — config DB and workspace DB
   terminal/           ← node-pty wrapper
+  fs-watch/           ← Cross-platform recursive file watching
+  paths/              ← Path comparison helpers (symlinks, containment)
+  mcp-server/         ← MCP server exposing worktree and hook tools to agents
+  mcp-client-config/  ← Writes MCP config for Claude Code, Cursor, etc.
   ui/                 ← Shared React components
   providers/github/   ← GitHub provider integration (OAuth, repo listing)
+  ts-config/          ← Shared tsconfig bases
 e2e/                  ← WebdriverIO end-to-end tests
-website/              ← Astro marketing site
-old/                  ← Legacy Tauri/SvelteKit source — do NOT modify
+website/              ← Astro marketing site + user docs
 ```
+
+### Where to start reading
+
+| To change… | Look in |
+|---|---|
+| A screen or dialog | `app/src/renderer/routes/`, then `app/src/renderer/workspace/` |
+| Something the UI asks the system to do | `app/src/preload/index.ts`, then the matching file in `app/src/main/ipc/` |
+| How Git is called | `packages/git/src/` |
+| Colours, fonts, spacing | `packages/ui/src/styles.css` |
+| What gets saved to disk | `packages/database/src/schema/` |
 
 ---
 
@@ -64,9 +85,8 @@ old/                  ← Legacy Tauri/SvelteKit source — do NOT modify
 - **React 19** with hooks. No class components.
 - **TanStack Router v1** with `createHashHistory()` — use `useNavigate()` and `<Link>`, never manipulate `window.location` directly from React components.
 - **Zustand v5** for cross-component state. TanStack Query for all server/IPC-fetched data.
-- **Tailwind CSS v4** — utility classes only, no config file. Use `--sg-*` CSS variables from `app/src/renderer/tailwind.css` for all colors and spacing tokens. Never hardcode color values.
+- **Tailwind CSS v4** — utility classes only, no config file. Use `--sg-*` CSS variables from `packages/ui/src/styles.css` for all colors and spacing tokens. Never hardcode color values.
 - **Icons** — `lucide-react` only. Do not add new icon libraries or use emoji as icons.
-- Use `cn()` (re-exported from `@sproutgit/ui`) for conditional class names.
 
 ### IPC — adding a new call
 

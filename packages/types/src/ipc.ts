@@ -23,7 +23,6 @@ export const IPC = {
   GIT_PUSH_STATUS: 'git:pushStatus',
   GIT_DIFF_FILES: 'git:diffFiles',
   GIT_DIFF_CONTENT: 'git:diffContent',
-  GIT_WORKING_DIFF: 'git:workingDiff',
   GIT_UNSTAGED_FILE_DIFF: 'git:unstagedFileDiff',
   GIT_STAGED_FILE_DIFF: 'git:stagedFileDiff',
   GIT_STASH_CREATE: 'git:stashCreate',
@@ -38,7 +37,6 @@ export const IPC = {
   WORKTREE_DELETE: 'worktree:delete',
   WORKTREE_RESTORE: 'worktree:restore',
   WORKTREE_GET_META: 'worktree:getMeta',
-  WORKTREE_SET_META: 'worktree:setMeta',
   WORKTREE_PRUNE_METADATA: 'worktree:pruneMetadata',
   WORKTREE_HEALTH_BATCH: 'worktree:healthBatch',
   // ── Workspace / recent ───────────────────────────────────────────────────
@@ -53,7 +51,6 @@ export const IPC = {
   HOOK_CREATE: 'hook:create',
   HOOK_UPDATE: 'hook:update',
   HOOK_DELETE: 'hook:delete',
-  HOOK_RUN_LOG: 'hook:runLog',
   HOOK_TRUST: 'hook:trust',
   // ── Terminal ─────────────────────────────────────────────────────────────
   TERMINAL_CREATE: 'terminal:create',
@@ -70,7 +67,6 @@ export const IPC = {
   SETTINGS_GET: 'settings:get',
   SETTINGS_SET: 'settings:set',
   SETTINGS_DELETE: 'settings:delete',
-  SETTINGS_GET_ALL: 'settings:getAll',
   // ── Coding agents ────────────────────────────────────────────────────────
   AGENT_ROSTER_GET: 'agent:rosterGet',
   AGENT_ROSTER_SAVE: 'agent:rosterSave',
@@ -105,13 +101,6 @@ export const IPC = {
   WORKSPACE_CREATE: 'workspace:create',
   WORKSPACE_IMPORT: 'workspace:import',
   WORKSPACE_INSPECT: 'workspace:inspect',
-  // ── Worktree provenance ──────────────────────────────────────────────────
-  WORKTREE_LIST_PROVENANCE: 'worktree:listProvenance',
-  WORKTREE_GET_PROVENANCE: 'worktree:getProvenance',
-  // ── Nested repos ─────────────────────────────────────────────────────────
-  NESTED_REPO_LIST: 'nestedRepo:list',
-  NESTED_REPO_UPSERT: 'nestedRepo:upsert',
-  NESTED_REPO_DELETE: 'nestedRepo:delete',
   // ── Hook execution ───────────────────────────────────────────────────────
   HOOK_RUN: 'hook:run',
   HOOK_RUN_SWITCH: 'hook:runSwitch',
@@ -210,8 +199,6 @@ export const IPC = {
   EVENT_GLOBAL_ERROR: 'event:globalError',
 } as const;
 
-export type IpcChannel = (typeof IPC)[keyof typeof IPC];
-
 // ── Typed IPC contract ───────────────────────────────────────────────────────
 // Single source of truth: maps each invoke channel to its (args, result) types.
 // Both the preload's `ipcInvoke` and the main's `ipcHandle` enforce this map,
@@ -232,7 +219,7 @@ import type {
   WorktreeDeleteResult,
   ConflictFileContentResult,
 } from './git.js';
-import type { WorkspaceInitResult, WorkspaceStatus, RecentWorkspace, WorktreeProvenance, NestedRepoSyncRule, ImportRepoMode, CreateWorktreeResult } from './workspace.js';
+import type { WorkspaceInitResult, WorkspaceStatus, RecentWorkspace, ImportRepoMode, CreateWorktreeResult } from './workspace.js';
 import type {
   WorkspaceHookScope,
   WorkspaceHookTrigger,
@@ -257,7 +244,7 @@ import type { McpClientId, McpServerStatus, McpConfigWriteResult } from './mcp.j
 import type { AiProviderConfig, AiProviderStatus, AiProviderCatalog } from './ai-providers.js';
 import type { ShowAgentNotificationArgs } from './notifications.js';
 
-/** Shape of one row returned by WORKTREE_GET_META / WORKTREE_SET_META. */
+/** Shape of one row returned by WORKTREE_GET_META. */
 export type WorktreeMetaRow = {
   worktreePath: string;
   branch: string;
@@ -268,20 +255,6 @@ export type WorktreeMetaRow = {
   issueTitle: string | null;
   createdAt: Date;
   updatedAt: Date;
-};
-
-/** Shape of one worktree-hook-run-log row (HOOK_RUN_LOG args). */
-export type HookRunLogArgs = {
-  workspacePath: string;
-  id: string;
-  hookId: string;
-  hookName: string;
-  trigger: string;
-  worktreePath: string;
-  status: 'success' | 'failure' | 'skipped' | 'timeout';
-  stdoutSnippet?: string;
-  stderrSnippet?: string;
-  errorMessage?: string;
 };
 
 /**
@@ -311,7 +284,6 @@ export type IpcMap = {
   'git:pushStatus':  { args: [worktreePath: string];                                         result: WorktreePushStatus };
   'git:diffFiles':   { args: [args: { repoPath: string; range: string }];                    result: DiffFileEntry[] };
   'git:diffContent': { args: [args: { repoPath: string; range: string; file?: string }];     result: string };
-  'git:workingDiff': { args: [args: { worktreePath: string; file?: string }];                result: string };
   'git:unstagedFileDiff': { args: [args: { worktreePath: string; file: string }];             result: string };
   'git:stagedFileDiff':   { args: [args: { worktreePath: string; file?: string }];            result: string };
   'git:stashCreate': { args: [args: { worktreePath: string; message?: string }];             result: void };
@@ -328,11 +300,8 @@ export type IpcMap = {
   'worktree:delete': { args: [args: { workspacePath: string; rootRepoPath: string; managedWorktreesPath?: string; worktreePath: string; deleteBranch: boolean; branchName?: string | null; initiatingWorktreePath?: string | null; afterRemoveWorktreePath?: string | null }];                      result: WorktreeDeleteResult };
   'worktree:restore': { args: [args: { rootRepoPath: string; deleted: WorktreeDeleteResult; managedWorktreesPath?: string }]; result: void };
   'worktree:getMeta':    { args: [args: { workspacePath: string; worktreePath: string }]; result: WorktreeMetaRow | null };
-  'worktree:setMeta':    { args: [args: { workspacePath: string; worktreePath: string; branch?: string; sourceRef?: string; rootRepoPath?: string; issueRef?: string | null; issueTitle?: string | null }]; result: void };
   'worktree:pruneMetadata': { args: [args: { workspacePath: string; activeWorktreePaths: string[] }]; result: void };
   'worktree:healthBatch': { args: [args: { repoPath: string; worktreePaths: string[] }]; result: Partial<Record<string, WorktreeHealth>> };
-  'worktree:listProvenance': { args: [workspacePath: string]; result: WorktreeProvenance[] };
-  'worktree:getProvenance':  { args: [args: { workspacePath: string; worktreePath: string }]; result: WorktreeProvenance | null };
   // ── Workspace ─────────────────────────────────────────────────────────────
   'workspace:listRecent':  { args: [];                          result: RecentWorkspace[] };
   'workspace:addRecent':   { args: [workspacePath: string];     result: void };
@@ -343,10 +312,6 @@ export type IpcMap = {
   'workspace:create':      { args: [args: { workspacePath: string; repoUrl?: string | null }]; result: WorkspaceInitResult };
   'workspace:import':      { args: [args: { sourceRepoPath: string; mode: ImportRepoMode; workspacePath?: string | null }]; result: WorkspaceInitResult };
   'workspace:inspect':     { args: [workspacePath: string];                                    result: WorkspaceStatus };
-  // ── Nested repos ──────────────────────────────────────────────────────────
-  'nestedRepo:list':   { args: [workspacePath: string];                                                                    result: NestedRepoSyncRule[] };
-  'nestedRepo:upsert': { args: [args: { workspacePath: string; repoRelativePath: string; enabled: boolean }];              result: void };
-  'nestedRepo:delete': { args: [args: { workspacePath: string; repoRelativePath: string }];                                result: void };
   // ── Hooks ─────────────────────────────────────────────────────────────────
   'hook:list':      { args: [args: { workspacePath: string; worktreePath: string | null }];                  result: HookListResult };
   'hook:create':    { args: [args: { workspacePath: string } & HookUpsertInput];                             result: void };
@@ -358,7 +323,6 @@ export type IpcMap = {
   'hook:runSwitch':   { args: [args: { workspacePath: string; targetWorktreePath: string; initiatingWorktreePath?: string | null; source?: WorktreeSwitchHookSource }]; result: void };
   'hook:runCreate':   { args: [args: { workspacePath: string; newWorktreePath: string; initiatingWorktreePath?: string | null }]; result: void };
   'hook:runTrigger':  { args: [args: { workspacePath: string; trigger: WorkspaceHookTrigger; worktreePath: string; initiatingWorktreePath?: string | null; source?: WorktreeSwitchHookSource }]; result: void };
-  'hook:runLog':      { args: [args: HookRunLogArgs]; result: void };
   // ── Commit message generator ─────────────────────────────────────────────
   'commitmsg:generate': { args: [args: { workspacePath: string; worktreePath: string; settings: CommitMessageGeneratorSettings }]; result: CommitMessageGenerateResult };
   // ── New-project-from-idea generator ──────────────────────────────────────
@@ -377,7 +341,6 @@ export type IpcMap = {
   'settings:get':    { args: [key: string];                                  result: string | null };
   'settings:set':    { args: [args: { key: string; value: string }];        result: void };
   'settings:delete': { args: [key: string];                                  result: void };
-  'settings:getAll': { args: [];                                             result: { key: string; value: string }[] };
   // ── Coding agents ─────────────────────────────────────────────────────────
   'agent:rosterGet':  { args: [];                                                      result: AgentRoster };
   'agent:rosterSave': { args: [roster: AgentRoster];                                   result: void };

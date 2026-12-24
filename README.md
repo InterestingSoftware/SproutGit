@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="logos/logo Exports/logo-iOS-Default-1024x1024@1x.png" width="80" alt="SproutGit logo" />
+  <img src="logos/logo.svg" width="80" alt="SproutGit logo" />
 </p>
 
 <h1 align="center">SproutGit</h1>
@@ -7,7 +7,7 @@
 <p align="center">
   A fast, open-source, cross-platform Git desktop app with a <strong>worktree-first</strong> workflow.<br/>
   Optimized for AI-driven software development.<br/>
-  Built with <a href="https://www.electronjs.org">Electron v43</a> · <a href="https://react.dev">React 19</a> · <a href="https://www.typescriptlang.org">TypeScript</a>
+  Built with <a href="https://www.electronjs.org">Electron</a> · <a href="https://react.dev">React 19</a> · <a href="https://www.typescriptlang.org">TypeScript</a>
 </p>
 
 <p align="center">
@@ -77,23 +77,27 @@ sproutgit/
 │   ├── git/                    ← Pure TypeScript git wrapper (simple-git)
 │   ├── terminal/               ← PTY management (node-pty)
 │   ├── database/               ← Drizzle ORM + node:sqlite (config DB + workspace DB)
+│   ├── fs-watch/               ← Cross-platform recursive file watching
+│   ├── mcp-server/             ← MCP server exposing worktree and hook tools to agents
+│   ├── mcp-client-config/      ← Writes MCP config for Claude Code, Cursor, etc.
+│   ├── paths/                  ← Path comparison helpers (symlinks, containment)
 │   ├── types/                  ← Shared TypeScript types + IPC channel constants
 │   ├── ui/                     ← Shared React components (WindowControls, CommitGraph, …)
 │   ├── providers/github/       ← GitHub provider integration (OAuth, repo listing)
 │   └── ts-config/              ← Shared tsconfig bases
 ├── e2e/                        ← WebdriverIO end-to-end tests
-└── website/                    ← Astro marketing site
+└── website/                    ← Astro marketing site + user docs
 ```
 
 ### Stack
 
 | Layer | Technology |
 |---|---|
-| Desktop shell | Electron v43 |
+| Desktop shell | Electron |
 | Renderer | React 19 + TanStack Router v1 (hash history) |
 | Styling | Tailwind CSS v4 (`@tailwindcss/vite`) |
 | State | Zustand v5 |
-| Build | electron-vite v5 + electron-builder v26 |
+| Build | electron-vite + electron-builder |
 | Monorepo | pnpm v11 workspaces + Turborepo v2 |
 | Git | `@sproutgit/git` package wrapping simple-git |
 | Terminal | `@sproutgit/terminal` wrapping node-pty |
@@ -180,24 +184,17 @@ Tests live alongside the packages they test (e.g., `packages/git/src/__tests__/`
 
 ```sh
 # Build the app first (E2E runs against compiled output)
-pnpm --filter app build
+pnpm build --filter=@sproutgit/app
 
 # Run all E2E specs
 pnpm test:e2e
 ```
 
-E2E specs use WebdriverIO (`e2e/wdio.conf.ts`) with `@wdio/electron-service`, launching the real Electron binary and driving it via WebDriver. Shared helpers live in `e2e/helpers.ts` — plain async functions such as `gotoHash('/route?param=value')` and `goHome()` (using the WDIO globals `browser`/`$`/`expect`), not a Playwright-style fixture.
+E2E specs use WebdriverIO (`e2e/wdio.conf.ts`) with `@wdio/electron-service`, launching the real Electron binary and driving it via WebDriver. Shared helpers live in `e2e/helpers.ts` — plain async functions such as `gotoHash('/route?param=value')` and `goHome()`, using the WDIO globals `browser`/`$`/`expect`.
 
 ## Contributing
 
-1. Fork and clone
-2. `pnpm install`
-3. Create a worktree for your change: use SproutGit itself, or `git worktree add ../my-feature -b feature/my-feature`
-4. Make your change with tests
-5. `pnpm lint && pnpm typecheck && pnpm test`
-6. Open a PR
-
-Pre-commit hooks run lint + typecheck + unit tests automatically.
+New here? Start with [CONTRIBUTING.md](CONTRIBUTING.md): setup, a map of the code, conventions, and how to open a PR.
 
 ## License
 

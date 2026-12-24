@@ -95,7 +95,10 @@ export const hookRuns = sqliteTable('hook_runs', {
 
 // ─── nested_repo_sync_rules ──────────────────────────────────────────────────
 
-/** Per-workspace rules for syncing nested git repos across worktrees. */
+/**
+ * Per-workspace rules for syncing nested git repos across worktrees.
+ * Not read or written by any code; kept because existing databases have the table.
+ */
 export const nestedRepoSyncRules = sqliteTable('nested_repo_sync_rules', {
   repoRelativePath: text('repo_relative_path').primaryKey(),
   enabled: int('enabled', { mode: 'boolean' }).notNull().default(true),

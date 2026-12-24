@@ -2,9 +2,6 @@
  * Hero screenshots spec — generates the canonical marketing screenshots
  * used on the SproutGit website and promotional materials.
  *
- * Ported from old/e2e/specs/hero-screenshots.spec.ts (Tauri/Playwright).
- * Adapted to use WebdriverIO browser globals and the Electron API surface.
- *
  * ─── How to run ──────────────────────────────────────────────────────────────
  *   CAPTURE_SCREENSHOTS=1 npx wdio run wdio.conf.ts --spec specs/hero-screenshots.spec.ts
  *

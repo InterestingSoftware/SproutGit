@@ -22,8 +22,4 @@ export function registerSettingsHandlers(configDb: ConfigDb): void {
   handle(IPC.SETTINGS_DELETE, (_e, key: string) => {
     configDb.delete(settings).where(eq(settings.key, key)).run();
   });
-
-  handle(IPC.SETTINGS_GET_ALL, () => {
-    return configDb.select().from(settings).all();
-  });
 }

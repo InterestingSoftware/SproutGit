@@ -1,37 +1,11 @@
 import { useState, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Minus, FilePlus, Pencil, FileMinus, FileText, File, Sparkles } from 'lucide-react';
-import hljs from 'highlight.js/lib/core';
-import typescriptLang from 'highlight.js/lib/languages/typescript';
-import javascriptLang from 'highlight.js/lib/languages/javascript';
-import rustLang from 'highlight.js/lib/languages/rust';
-import cssLang from 'highlight.js/lib/languages/css';
-import jsonLang from 'highlight.js/lib/languages/json';
-import xmlLang from 'highlight.js/lib/languages/xml';
-import bashLang from 'highlight.js/lib/languages/bash';
-import markdownLang from 'highlight.js/lib/languages/markdown';
-import yamlLang from 'highlight.js/lib/languages/yaml';
-import sqlLang from 'highlight.js/lib/languages/sql';
-import pythonLang from 'highlight.js/lib/languages/python';
-import goLang from 'highlight.js/lib/languages/go';
 import { type StatusFileEntry, type WorktreeStatusResult, type CommitMessageGenerateResult, type StashListResult, parseFileDiff } from '@sproutgit/types';
 import { Spinner } from './Spinner.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { StashPanel } from './StashPanel.js';
-import { escapeHtml } from '../html-escape.js';
-
-hljs.registerLanguage('typescript', typescriptLang);
-hljs.registerLanguage('javascript', javascriptLang);
-hljs.registerLanguage('rust', rustLang);
-hljs.registerLanguage('css', cssLang);
-hljs.registerLanguage('json', jsonLang);
-hljs.registerLanguage('xml', xmlLang);
-hljs.registerLanguage('bash', bashLang);
-hljs.registerLanguage('markdown', markdownLang);
-hljs.registerLanguage('yaml', yamlLang);
-hljs.registerLanguage('sql', sqlLang);
-hljs.registerLanguage('python', pythonLang);
-hljs.registerLanguage('go', goLang);
+import { highlightCode, highlightLanguageForPath } from '../highlight.js';
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -281,7 +255,7 @@ export function StagingPanel({
       const lines = (parsed?.headerLines ?? raw.split('\n')).filter(Boolean);
       return lines.map((line, idx) => <div key={idx} className="sg-diff-meta">{line}</div>);
     }
-    const lang = languageForPath(diffFile);
+    const lang = highlightLanguageForPath(diffFile);
 
     // Disabling only the specific hunk's own button lets a second click land
     // on a different hunk while the first mutation is still in flight —
@@ -647,47 +621,6 @@ export function StagingPanel({
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-const extToLang: Record<string, string> = {
-  ts: 'typescript',
-  tsx: 'typescript',
-  js: 'javascript',
-  jsx: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  rs: 'rust',
-  css: 'css',
-  scss: 'css',
-  less: 'css',
-  json: 'json',
-  html: 'xml',
-  svg: 'xml',
-  sh: 'bash',
-  zsh: 'bash',
-  bash: 'bash',
-  md: 'markdown',
-  yml: 'yaml',
-  yaml: 'yaml',
-  sql: 'sql',
-  py: 'python',
-  go: 'go',
-};
-
-function languageForPath(path: string | null): string | null {
-  if (!path) return null;
-  const ext = path.split('.').pop()?.toLowerCase();
-  if (!ext) return null;
-  return extToLang[ext] ?? null;
-}
-
-function highlightCode(code: string, language: string | null): string {
-  if (!language || !code) return escapeHtml(code);
-  try {
-    return hljs.highlight(code, { language, ignoreIllegals: true }).value;
-  } catch {
-    return escapeHtml(code);
-  }
-}
 
 function StatusIcon({ status }: { status: string }) {
   const color = fileStatusColor(status);

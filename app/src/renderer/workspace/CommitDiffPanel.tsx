@@ -1,32 +1,6 @@
-import { Spinner, linkifyIssueRefs } from '@sproutgit/ui';
+import { Spinner, escapeHtml, highlightCode, highlightLanguageForPath, linkifyIssueRefs } from '@sproutgit/ui';
 import type { CommitEntry, DiffFileEntry, IssueTrackerPattern } from '@sproutgit/types';
 import { X } from 'lucide-react';
-import hljs from 'highlight.js/lib/core';
-import typescriptLang from 'highlight.js/lib/languages/typescript';
-import javascriptLang from 'highlight.js/lib/languages/javascript';
-import rustLang from 'highlight.js/lib/languages/rust';
-import cssLang from 'highlight.js/lib/languages/css';
-import jsonLang from 'highlight.js/lib/languages/json';
-import xmlLang from 'highlight.js/lib/languages/xml';
-import bashLang from 'highlight.js/lib/languages/bash';
-import markdownLang from 'highlight.js/lib/languages/markdown';
-import yamlLang from 'highlight.js/lib/languages/yaml';
-import sqlLang from 'highlight.js/lib/languages/sql';
-import pythonLang from 'highlight.js/lib/languages/python';
-import goLang from 'highlight.js/lib/languages/go';
-
-hljs.registerLanguage('typescript', typescriptLang);
-hljs.registerLanguage('javascript', javascriptLang);
-hljs.registerLanguage('rust', rustLang);
-hljs.registerLanguage('css', cssLang);
-hljs.registerLanguage('json', jsonLang);
-hljs.registerLanguage('xml', xmlLang);
-hljs.registerLanguage('bash', bashLang);
-hljs.registerLanguage('markdown', markdownLang);
-hljs.registerLanguage('yaml', yamlLang);
-hljs.registerLanguage('sql', sqlLang);
-hljs.registerLanguage('python', pythonLang);
-hljs.registerLanguage('go', goLang);
 
 type Props = {
   commit: CommitEntry;
@@ -44,7 +18,7 @@ const iconBtn = 'inline-flex items-center justify-center p-[3px] bg-transparent 
 
 function renderDiffHtml(raw: string, filePath: string | null): string {
   if (!raw.trim()) return '<span class="sg-diff-empty">No changes</span>';
-  const lang = languageForPath(filePath);
+  const lang = highlightLanguageForPath(filePath);
   return raw.split('\n').map(line => {
     if (line.startsWith('+') && !line.startsWith('+++')) return `<div class="sg-diff-add">+${highlightCode(line.slice(1), lang)}</div>`;
     if (line.startsWith('-') && !line.startsWith('---')) return `<div class="sg-diff-del">-${highlightCode(line.slice(1), lang)}</div>`;
@@ -57,51 +31,6 @@ function renderDiffHtml(raw: string, filePath: string | null): string {
     }
     return `<div class="sg-diff-ctx">${highlightCode(line, lang)}</div>`;
   }).join('');
-}
-
-const extToLang: Record<string, string> = {
-  ts: 'typescript',
-  tsx: 'typescript',
-  js: 'javascript',
-  jsx: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  rs: 'rust',
-  css: 'css',
-  scss: 'css',
-  less: 'css',
-  json: 'json',
-  html: 'xml',
-  svg: 'xml',
-  sh: 'bash',
-  zsh: 'bash',
-  bash: 'bash',
-  md: 'markdown',
-  yml: 'yaml',
-  yaml: 'yaml',
-  sql: 'sql',
-  py: 'python',
-  go: 'go',
-};
-
-function languageForPath(path: string | null): string | null {
-  if (!path) return null;
-  const ext = path.split('.').pop()?.toLowerCase();
-  if (!ext) return null;
-  return extToLang[ext] ?? null;
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
-function highlightCode(code: string, language: string | null): string {
-  if (!language || !code) return escapeHtml(code);
-  try {
-    return hljs.highlight(code, { language, ignoreIllegals: true }).value;
-  } catch {
-    return escapeHtml(code);
-  }
 }
 
 export function CommitDiffPanel({ commit, files, loading, selectedFile, diffContent, diffLoading, onSelectFile, onClose, issueTrackerPatterns = [] }: Props) {

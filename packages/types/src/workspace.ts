@@ -36,28 +36,6 @@ export type CreateWorktreeResult = {
   fromRef: string;
 };
 
-export type WorktreeProvenance = {
-  worktreePath: string;
-  branch: string;
-  sourceRef: string;
-  initiatingWorktreePath: string | null;
-  rootRepoPath: string;
-  createdAt: number;
-  updatedAt: number;
-};
-
-export type NestedRepoSyncRule = {
-  repoRelativePath: string;
-  enabled: boolean;
-  createdAt: number;
-  updatedAt: number;
-};
-
-export type NestedRepoSyncRuleInput = {
-  repoRelativePath: string;
-  enabled: boolean;
-};
-
 export type WorktreeChangedEvent = {
   worktreePath: string;
   repoPath: string;

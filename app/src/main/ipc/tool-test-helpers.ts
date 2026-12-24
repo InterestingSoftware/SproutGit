@@ -47,7 +47,7 @@ const MAC_APP_BUNDLE_CLIS: Record<
 };
 
 /** Falls back to a known .app bundle's embedded CLI binary on macOS when `cmd` isn't resolvable via PATH — see MAC_APP_BUNDLE_CLIS. */
-export async function resolveMacAppBundleCli(
+async function resolveMacAppBundleCli(
   cmd: string,
 ): Promise<string | null> {
   if (process.platform !== "darwin") return null;
