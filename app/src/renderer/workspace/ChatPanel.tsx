@@ -324,9 +324,8 @@ function buildModelGroups(option: Extract<ChatConfigOption, { kind: 'select' }>)
  * Agent-exposed session settings (ACP `session/set_config_option`) — model
  * choice is the main example (category `"model"`), rendered with the shared
  * searchable `ModelPicker` (agent-provided options only: for ACP agents the
- * agent itself owns its model list, this doesn't mix in the AI provider
- * registry from Settings). Other select/boolean options agents can expose
- * still render as a plain dropdown/toggle.
+ * agent itself owns its model list). Other select/boolean options agents can
+ * expose still render as a plain dropdown/toggle.
  */
 function ConfigOptionsBar({ options, onChange }: { options: ChatConfigOption[]; onChange: (configId: string, value: string | boolean) => void }) {
   return (
