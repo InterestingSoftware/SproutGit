@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { createLimiter } from './refresh-scheduling.js';
 /**
  * Centralised query keys and custom useQuery/useMutation hooks for all
  * workspace data that comes from the Electron main process via IPC.
@@ -121,6 +122,13 @@ export function usePushStatus(worktreePath: string | undefined) {
 // ── Worktree status (badge numbers in sidebar, conflict detection) ───────────
 
 /**
+ * Caps how many sidebar `git status` processes run at once, so refreshing a
+ * workspace with many worktrees is one bounded sweep instead of a burst of a
+ * process per worktree. Matches the limit `getWorktreesHealth` uses.
+ */
+const limitStatusSweep = createLimiter(4);
+
+/**
  * Actively fetches git status for every non-root worktree. Uses useQueries so
  * each worktree gets its own TanStack Query entry (shared cache with the
  * staging panel and the active worktree's `useWorktreeStatus`/Conflicts tab).
@@ -135,7 +143,7 @@ function useWorktreeStatuses(
     queries: targets.map(wt => ({
       queryKey: qk.worktreeStatus(wt.path),
       queryFn: async () => {
-        const result = await api.getStatus(wt.path) as { files: StatusFileEntry[] };
+        const result = await limitStatusSweep(() => api.getStatus(wt.path)) as { files: StatusFileEntry[] };
         return result.files;
       },
       staleTime: 5_000,
