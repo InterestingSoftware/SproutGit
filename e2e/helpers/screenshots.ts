@@ -1,15 +1,12 @@
 /**
  * Screenshot capture utilities for the WDIO/Electron E2E test suite.
  *
- * Ported from old/e2e/helpers/screenshots.ts (Tauri/Playwright).
- * Adapted to use WebdriverIO browser globals (`browser`, `$`).
- *
  * Usage:
  *   import { captureNamedScreenshot, captureScreenshotVariants }
  *     from '../helpers/screenshots.js';
  *
  * Screenshots are written to:
- *   - $SCREENSHOT_TARGET (or $PLAYWRIGHT_SCREENSHOT_TARGET for backward compat)
+ *   - $SCREENSHOT_TARGET
  *   - e2e/test-results/screenshots/ (default)
  */
 
@@ -31,8 +28,7 @@ const PLATFORM_FOLDER =
 
 function resolveTargetDir(): string {
   const env =
-    process.env['SCREENSHOT_TARGET'] ??
-    process.env['PLAYWRIGHT_SCREENSHOT_TARGET'];
+    process.env['SCREENSHOT_TARGET'];
   const base = env
     ? (isAbsolute(env) ? env : resolve(process.cwd(), env))
     : join(resolve(__dirname, '..'), 'test-results', 'screenshots');

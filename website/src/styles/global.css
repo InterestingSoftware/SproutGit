@@ -19,7 +19,7 @@
   --sg-mint: #92ce36;
   --sg-font: 'Space Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
 
-  /* Lane colors — mirrors CommitGraph.svelte */
+  /* Lane colors — mirrors packages/ui/src/components/CommitGraph.tsx */
   --lane-0: #19ac5c;
   --lane-1: #89b4fa;
   --lane-2: #cba6f7;

@@ -8,7 +8,7 @@ export const E2E_TIMEOUT_MS = 15_000;
 
 /**
  * Navigate to a hash route inside the already-loaded Electron page.
- * Manipulates location directly (same as the old Playwright helper) and waits
+ * Manipulates location directly and waits
  * one tick for TanStack Router to process the hashchange.
  */
 export async function gotoHash(hash: string): Promise<void> {

@@ -4,7 +4,7 @@ const sizes: Record<Size, number> = { sm: 12, md: 16, lg: 24 };
 
 type Props = { size?: Size; className?: string };
 
-/** Animated loading spinner that matches the old Svelte design. */
+/** Animated loading spinner. */
 export function Spinner({ size = 'md', className }: Props) {
   const s = sizes[size];
   return (

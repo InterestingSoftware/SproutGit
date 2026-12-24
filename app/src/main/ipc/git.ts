@@ -17,7 +17,7 @@ import {
   resetWorktreeBranch,
 } from '@sproutgit/git/staging';
 import { fetchWorktree, pullWorktree, pushWorktreeBranch, getWorktreePushStatus } from '@sproutgit/git/remote';
-import { getDiffFiles, getDiffContent, getWorkingDiff, getUnstagedFileDiff, getStagedDiff } from '@sproutgit/git/diff';
+import { getDiffFiles, getDiffContent, getUnstagedFileDiff, getStagedDiff } from '@sproutgit/git/diff';
 import { createStash, listStashes, applyStash, popStash, dropStash } from '@sproutgit/git/stash';
 import { cherryPickCommit } from '@sproutgit/git/cherry-pick';
 import { getConflictFileContent } from '@sproutgit/git/conflicts';
@@ -215,16 +215,6 @@ export function registerGitHandlers(configDb: ConfigDb): void {
       ? [args.range.slice(0, sep), args.range.slice(sep + 2)]
       : [null, args.range];
     const result = await getDiffContent(args.repoPath, commit!, base ?? null, args.file ?? null);
-    return result.diff;
-  });
-
-  handle(IPC.GIT_WORKING_DIFF, async (_e, args: {
-    worktreePath: string;
-    file?: string;
-  }) => {
-    if (!args.worktreePath || !existsSync(args.worktreePath)) return '';
-    assertWorkingTreePath(args.worktreePath);
-    const result = await getWorkingDiff(args.worktreePath, args.file);
     return result.diff;
   });
 

@@ -2,10 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [main, electron]
+    branches: [main]
     tags: ['v*']
   pull_request:
-    branches: [main, electron]
+    branches: [main]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -333,9 +333,7 @@ jobs:
         if: failure()
         with:
           name: e2e-results-${{ matrix.platform }}
-          path: |
-            e2e/test-results/
-            tmp/playwright-report/
+          path: e2e/test-results/
           if-no-files-found: ignore
 
   # ── Release ───────────────────────────────────────────────────────────────

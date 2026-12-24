@@ -1,7 +1,7 @@
 /**
  * Daily workflow: parallel feature worktrees lifecycle.
  *
- * Ported from old/e2e/specs/daily-workflow.spec.ts (Tauri). Each test is
+ * Each test is
  * self-contained — it creates its own git repo, imports it as a SproutGit
  * workspace, and cleans up afterwards.
  */

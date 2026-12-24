@@ -26,8 +26,7 @@ type Props<T> = {
 };
 
 /**
- * Keyboard-navigable autocomplete/combobox. Matches old Svelte Autocomplete
- * behaviour: type to filter, arrow keys to navigate, Enter/click to select.
+ * Keyboard-navigable autocomplete/combobox: type to filter, arrow keys to navigate, Enter/click to select.
  */
 export function Autocomplete<T = string>({
   options,
