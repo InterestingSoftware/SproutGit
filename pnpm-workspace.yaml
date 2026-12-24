@@ -21,7 +21,7 @@ overrides:
   'node-gyp@<13.2.0': ^13.2.0          # @electron/rebuild; older versions break with tar 8
   'tar@<8.0.2': ^8.0.2                 # app-builder-lib
 allowBuilds:
-  better-sqlite3: true
+  better-sqlite3: false        # ships prebuilt binaries; building needs a C++ compiler
   edgedriver: false
   electron-winstaller: true
   esbuild: true
@@ -31,7 +31,6 @@ allowBuilds:
   sharp: true
   simple-git-hooks: true
 onlyBuiltDependencies:
-  - better-sqlite3
   - electron
   - esbuild
   - node-pty
