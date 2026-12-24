@@ -104,3 +104,10 @@ repo hook can't depend on a local hook or vice versa.
 Any hook with a `Manual` trigger (or any hook at all, via the hooks list)
 can be run on demand rather than waiting for its lifecycle event — useful
 for one-off maintenance scripts you don't want firing on every switch.
+
+## Watching a hook run
+
+While hooks run, an overlay in the bottom-right corner lists each one with
+its trigger, worktree, and elapsed time. Hooks that succeed clear themselves
+after a few seconds. A hook that fails or times out stays listed with the
+reason until you dismiss it.
