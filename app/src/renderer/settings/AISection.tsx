@@ -4,7 +4,6 @@ import type { AgentRoster } from "@sproutgit/types";
 import type { ToastData } from "@sproutgit/ui";
 import { AgentsSection } from "./AgentsSection.js";
 import { CommitMessageGeneratorSection } from "./CommitMessageGeneratorSection.js";
-import { AIProvidersSection } from "./AIProvidersSection.js";
 
 interface Props {
   onToast: (msg: string, variant?: ToastData["variant"]) => void;
@@ -29,7 +28,6 @@ export function AISection({ onToast }: Props) {
       <div className="divide-y divide-(--sg-border)">
         <AgentsSection onToast={onToast} onRosterChange={setRoster} />
         <CommitMessageGeneratorSection onToast={onToast} roster={roster} />
-        <AIProvidersSection onToast={onToast} />
       </div>
     </section>
   );

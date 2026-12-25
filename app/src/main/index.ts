@@ -16,7 +16,7 @@ import { registerAgentHandlers } from './ipc/agents.js';
 import { registerNotificationHandlers } from './ipc/notifications.js';
 import { registerChatHandlers } from './ipc/chat.js';
 import { registerCommitMessageGeneratorHandlers } from './ipc/commit-message-generator.js';
-import { registerAiProviderHandlers } from './ipc/ai-providers.js';
+import { removeLegacyAiProviderData } from './legacy-ai-provider-cleanup.js';
 import { registerProjectIdeaGeneratorHandlers } from './ipc/project-idea-generator.js';
 import { registerToolTestHandlers } from './ipc/tool-test.js';
 import { registerWatchHandlers } from './ipc/watcher.js';
@@ -272,6 +272,7 @@ app.whenReady().then(() => {
   if (isE2EMode) log.info('[e2e] opening config db at', dbPath);
   configDb = openConfigDb(dbPath);
   if (isE2EMode) log.info('[e2e] config db opened');
+  removeLegacyAiProviderData(configDb, userDataPath);
 
   // app.dock is only available after ready. In dev, Electron runs as its own
   // binary so we override the icon; in production it's embedded in the bundle
@@ -319,8 +320,6 @@ app.whenReady().then(() => {
   if (isE2EMode) log.info('[e2e] chat handlers ok');
   registerCommitMessageGeneratorHandlers(configDb, userDataPath);
   if (isE2EMode) log.info('[e2e] commit message generator handlers ok');
-  registerAiProviderHandlers(configDb, userDataPath);
-  if (isE2EMode) log.info('[e2e] ai provider handlers ok');
   registerProjectIdeaGeneratorHandlers(configDb, userDataPath);
   if (isE2EMode) log.info('[e2e] project idea generator handlers ok');
   registerToolTestHandlers(configDb, userDataPath);
