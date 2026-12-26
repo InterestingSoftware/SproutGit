@@ -111,3 +111,13 @@ While hooks run, an overlay in the bottom-right corner lists each one with
 its trigger, worktree, and elapsed time. Hooks that succeed clear themselves
 after a few seconds. A hook that fails or times out stays listed with the
 reason until you dismiss it.
+
+A hook fails if any of its commands fails, not only the last one. Later
+commands still run, so start a bash or zsh script with `set -e` if you want
+it to stop at the first failure. A failure your script handles, such as
+`command || true`, doesn't count. In PowerShell, each top-level statement is
+checked, but inside a block such as `foreach`, only the last command is.
+
+Hooks that keep their terminal open are never reported as failed by a
+command, because SproutGit doesn't wait for them to finish. Check the
+terminal for the result.

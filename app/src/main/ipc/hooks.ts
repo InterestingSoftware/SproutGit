@@ -45,6 +45,7 @@ import {
   repoHooksFilePath,
   parseHookId,
 } from '../hooks-file.js';
+import { buildHookInput } from '../hook-script.js';
 import { isHookTrusted, trustHook } from '../hooks-trust.js';
 import { log } from '../telemetry.js';
 import { handle } from './handle.js';
@@ -335,17 +336,10 @@ async function runResolvedHook(hook: WorkspaceHook, args: RunHookArgs, win: Brow
     // This runs commands in the visible terminal as if the user typed them,
     // avoids any temp-file execution-policy issues, and keeps everything
     // inside the in-app terminal pane.
-    const scriptLines = hook.script.split('\n').map(l => l.trimEnd());
-    for (const line of scriptLines) {
+    // Unless keepOpen is set, the input ends by exiting the shell, so that we
+    // receive the script's result via onExit.
+    for (const line of buildHookInput(hookShell, hook.script, hook.keepOpenOnCompletion ?? false)) {
       manager.write(id, line + '\r');
-    }
-    // Close the shell after the last command so the PTY exits and we receive
-    // the final exit code via onExit — unless keepOpen is requested.
-    if (!hook.keepOpenOnCompletion) {
-      const exitCmd = hookShell === 'pwsh' || hookShell === 'powershell'
-        ? 'exit $LASTEXITCODE'
-        : 'exit $?';
-      manager.write(id, exitCmd + '\r');
     }
 
     let timedOut = false;

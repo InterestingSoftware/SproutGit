@@ -66,6 +66,13 @@ describe('hook progress overlay', () => {
     await $('[data-testid="btn-dismiss-hook-progress"]').click();
     await expect(overlay).not.toBeDisplayed();
 
+    // An earlier command failing counts, even though the last one succeeds.
+    const failThenSucceed = process.platform === 'win32' ? 'Get-Item no-such-file\nWrite-Host ok' : 'false\necho ok';
+    await createManualHook(testRepo, 'Half-broken hook', failThenSucceed);
+    await startHook(testRepo, worktreePath, 'Half-broken hook');
+    await expect(row('Half-broken hook', 'failed')).toBeDisplayed();
+    await expect(row('Half-broken hook', 'failed')).toHaveText(expect.stringContaining('Exited with code 1'));
+
     await assertNoErrors();
   });
 });
