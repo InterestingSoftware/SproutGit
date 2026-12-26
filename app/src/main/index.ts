@@ -204,13 +204,13 @@ function createWindow(): BrowserWindow {
 
   // Notify the renderer when the window maximize state changes so the
   // WindowControls component can update its icon.
-  win.on('maximize', () => win.webContents.send('event:windowMaximized'));
-  win.on('unmaximize', () => win.webContents.send('event:windowUnmaximized'));
+  win.on('maximize', () => win.webContents.send(IPC.EVENT_WINDOW_MAXIMIZED));
+  win.on('unmaximize', () => win.webContents.send(IPC.EVENT_WINDOW_UNMAXIMIZED));
 
   // Electron fires these on native full-screen (green button / Cmd+Ctrl+F).
   // The renderer adjusts --sg-titlebar-inset via the window-fullscreen class.
-  win.on('enter-full-screen', () => win.webContents.send('event:windowEnterFullscreen'));
-  win.on('leave-full-screen', () => win.webContents.send('event:windowLeaveFullscreen'));
+  win.on('enter-full-screen', () => win.webContents.send(IPC.EVENT_WINDOW_ENTER_FULLSCREEN));
+  win.on('leave-full-screen', () => win.webContents.send(IPC.EVENT_WINDOW_LEAVE_FULLSCREEN));
 
   // Open external links in the system browser, not in the app.
   win.webContents.setWindowOpenHandler(({ url }) => {

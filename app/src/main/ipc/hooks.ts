@@ -12,6 +12,7 @@
  *    the app, each hook gated by per-hook trust (../hooks-trust.ts) since it
  *    arrives via `git checkout`.
  */
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { BrowserWindow } from 'electron';
 import { IPC } from '@sproutgit/types';
@@ -44,6 +45,7 @@ import {
   repoHooksFilePath,
   parseHookId,
 } from '../hooks-file.js';
+import { buildHookInput } from '../hook-script.js';
 import { isHookTrusted, trustHook } from '../hooks-trust.js';
 import { log } from '../telemetry.js';
 import { handle } from './handle.js';
@@ -279,24 +281,30 @@ async function runResolvedHook(hook: WorkspaceHook, args: RunHookArgs, win: Brow
     SPROUTGIT_OS: osName,
   };
 
-  const startEvent: HookProgressEvent = {
-    trigger: args.trigger,
-    hookId: hook.id,
-    hookName: hook.name,
-    keepOpenOnCompletion: hook.keepOpenOnCompletion ?? false,
-    phase: 'start',
-    status: 'running',
-    stdoutSnippet: null,
-    stderrSnippet: null,
-    errorMessage: null,
+  const runId = randomUUID();
+  const sendProgress = (update: Pick<HookProgressEvent, 'phase' | 'status' | 'errorMessage'>) => {
+    // The window can close while a hook is still running.
+    if (win.isDestroyed()) return;
+    win.webContents.send(IPC.EVENT_HOOK_PROGRESS, {
+      runId,
+      worktreePath: args.worktreePath,
+      trigger: args.trigger,
+      hookId: hook.id,
+      hookName: hook.name,
+      keepOpenOnCompletion: hook.keepOpenOnCompletion ?? false,
+      stdoutSnippet: null,
+      stderrSnippet: null,
+      ...update,
+    } satisfies HookProgressEvent);
   };
-  win.webContents.send(IPC.EVENT_HOOK_PROGRESS, startEvent);
+  sendProgress({ phase: 'start', status: 'running', errorMessage: null });
 
   const cwd = normalize(args.worktreePath);
   const hookShell = hook.shell as WorkspaceHookShell;
   // Resolve the shell enum to a full binary path so node-pty can find it
   // even when Electron's PATH doesn't include the shell's install directory.
   const shellBin = await resolveShellToPath(hookShell);
+  const input = buildHookInput(hookShell, hook.script, hook.keepOpenOnCompletion ?? false);
 
   return new Promise<HookRunOutcome>(resolve => {
     let id: string;
@@ -304,24 +312,13 @@ async function runResolvedHook(hook: WorkspaceHook, args: RunHookArgs, win: Brow
       id = manager.spawn({
         cwd,
         shell: shellBin,
-        env,
+        env: { ...env, ...input.env },
         label: hook.name,
       });
     } catch (spawnErr) {
       const errorMessage = spawnErr instanceof Error ? spawnErr.message : String(spawnErr);
       const fullErrorMessage = `Failed to launch shell (${String(hookShell)}): ${errorMessage}`;
-      const endEvent: HookProgressEvent = {
-        trigger: args.trigger,
-        hookId: hook.id,
-        hookName: hook.name,
-        keepOpenOnCompletion: hook.keepOpenOnCompletion ?? false,
-        phase: 'end',
-        status: 'error',
-        stdoutSnippet: null,
-        stderrSnippet: null,
-        errorMessage: fullErrorMessage,
-      };
-      win.webContents.send(IPC.EVENT_HOOK_PROGRESS, endEvent);
+      sendProgress({ phase: 'end', status: 'error', errorMessage: fullErrorMessage });
       resolve({ hookId: hook.id, hookName: hook.name, status: 'error', errorMessage: fullErrorMessage });
       return;
     }
@@ -336,21 +333,12 @@ async function runResolvedHook(hook: WorkspaceHook, args: RunHookArgs, win: Brow
       keepOpenOnCompletion: hook.keepOpenOnCompletion ?? false,
     });
 
-    // Feed the hook script directly into the PTY's stdin line by line.
-    // This runs commands in the visible terminal as if the user typed them,
-    // avoids any temp-file execution-policy issues, and keeps everything
-    // inside the in-app terminal pane.
-    const scriptLines = hook.script.split('\n').map(l => l.trimEnd());
-    for (const line of scriptLines) {
+    // Feed the hook script to the PTY's interactive shell. This keeps everything
+    // inside the in-app terminal pane and avoids any temp-file execution-policy
+    // issues. Unless keepOpen is set, the input ends by exiting the shell, so
+    // that we receive the script's result via onExit.
+    for (const line of input.lines) {
       manager.write(id, line + '\r');
-    }
-    // Close the shell after the last command so the PTY exits and we receive
-    // the final exit code via onExit — unless keepOpen is requested.
-    if (!hook.keepOpenOnCompletion) {
-      const exitCmd = hookShell === 'pwsh' || hookShell === 'powershell'
-        ? 'exit $LASTEXITCODE'
-        : 'exit $?';
-      manager.write(id, exitCmd + '\r');
     }
 
     let timedOut = false;
@@ -369,18 +357,16 @@ async function runResolvedHook(hook: WorkspaceHook, args: RunHookArgs, win: Brow
       const success = !timedOut && exitCode === 0;
       const status = timedOut ? 'timed_out' : success ? 'success' : 'error';
       const errorMessage = timedOut ? 'Hook timed out' : exitCode !== 0 ? `Exited with code ${String(exitCode)}` : null;
-      const endEvent: HookProgressEvent = {
-        trigger: args.trigger,
-        hookId: hook.id,
-        hookName: hook.name,
-        keepOpenOnCompletion: hook.keepOpenOnCompletion ?? false,
+      // Closing the terminal is how a keep-open hook normally ends, and its
+      // exit code is just that of the last command typed. For any other hook,
+      // close() has already removed the session's metadata by now, so missing
+      // metadata means the user closed the tab rather than the script exiting.
+      const closedByUser = !timedOut && (hook.keepOpenOnCompletion || !manager.getMeta(id));
+      sendProgress({
         phase: 'end',
-        status,
-        stdoutSnippet: null,
-        stderrSnippet: null,
-        errorMessage,
-      };
-      win.webContents.send(IPC.EVENT_HOOK_PROGRESS, endEvent);
+        status: closedByUser ? 'closed' : status,
+        errorMessage: closedByUser ? null : errorMessage,
+      });
       resolve({ hookId: hook.id, hookName: hook.name, status, errorMessage });
     });
   });

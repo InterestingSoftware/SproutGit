@@ -104,3 +104,22 @@ repo hook can't depend on a local hook or vice versa.
 Any hook with a `Manual` trigger (or any hook at all, via the hooks list)
 can be run on demand rather than waiting for its lifecycle event — useful
 for one-off maintenance scripts you don't want firing on every switch.
+
+## Watching a hook run
+
+While hooks run, an overlay in the bottom-right corner lists each one with
+its trigger, worktree, and elapsed time. Hooks that succeed clear themselves
+after a few seconds. A hook that fails or times out stays listed with the
+reason until you dismiss it.
+
+A hook fails if any of its commands fails, not only the last one. Later
+commands still run, so start a bash or zsh script with `set -e` if you want
+it to stop at the first failure. A failure your script handles, such as
+`command || true`, doesn't count. In PowerShell, each top-level statement is
+checked, but inside a block such as `foreach`, only the last command is.
+The bash that ships with macOS doesn't notice a failed `( … )` subshell unless
+it's the last command.
+
+Hooks that keep their terminal open are never reported as failed by a
+command, because SproutGit doesn't wait for them to finish. Check the
+terminal for the result.

@@ -118,12 +118,16 @@ export type HookListResult = {
 };
 
 export type HookProgressEvent = {
-  trigger: string;
+  /** Unique per run: the same hook can be running in several worktrees at once. */
+  runId: string;
+  worktreePath: string;
+  trigger: WorkspaceHookTrigger;
   hookId: string;
   hookName: string;
   keepOpenOnCompletion?: boolean;
   phase: 'start' | 'end' | 'skipped';
-  status: string;
+  /** `closed`: the user ended the run by closing its terminal, so it neither succeeded nor failed. */
+  status: 'running' | 'success' | 'error' | 'timed_out' | 'closed';
   stdoutSnippet: string | null;
   stderrSnippet: string | null;
   errorMessage: string | null;

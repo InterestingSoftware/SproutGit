@@ -37,6 +37,8 @@ export type { UpdateState } from './components/UpdateBadge.js';
 
 export { WindowControls } from './components/WindowControls.js';
 
+export { HookProgressOverlay } from './components/HookProgressOverlay.js';
+
 export { WorkspaceHooksModal } from './components/WorkspaceHooksModal.js';
 
 export { ModelPicker, modelMetaLabel } from './components/ModelPicker.js';

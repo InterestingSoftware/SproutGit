@@ -335,7 +335,7 @@ function isSwitchTrigger(trigger: WorkspaceHookTrigger): boolean {
   return trigger === 'before_worktree_switch' || trigger === 'after_worktree_switch';
 }
 
-function triggerLabel(trigger: WorkspaceHookTrigger): string {
+export function triggerLabel(trigger: WorkspaceHookTrigger): string {
   return TRIGGER_OPTIONS.find(option => option.value === trigger)?.label ?? trigger;
 }
 
