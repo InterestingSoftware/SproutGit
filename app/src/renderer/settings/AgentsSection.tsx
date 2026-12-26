@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "../api.js";
 import { useEffect, useRef, useState } from "react";
-import { ACP_CAPABLE_TOKENS } from "@sproutgit/types";
+import { isAcpCapableCommand } from "@sproutgit/types";
 import type {
   AcpAdapterStatus,
   AgentInvocationMode,
@@ -28,6 +28,8 @@ import { tokenizeCommand } from "./command-tokenize.js";
 
 interface Props {
   onToast: (msg: string, variant?: ToastData["variant"]) => void;
+  /** Called with the roster once loaded and after every change, so sibling sections can offer the same agents. */
+  onRosterChange?: (roster: AgentRoster) => void;
 }
 
 /** Known agent CLI presets — quick-add buttons that append a roster entry. */
@@ -38,22 +40,6 @@ const AGENT_PRESETS: { id: string; name: string; command: string; supportsIntegr
   { id: "codex", name: "Codex CLI", command: "codex", supportsIntegrated: true },
   { id: "gemini", name: "Gemini CLI", command: "gemini", supportsIntegrated: true },
 ];
-
-/** The set of command basenames recognized as ACP-capable, shared with the main process's ACP_PRESETS table via @sproutgit/types so the two can't drift apart. */
-const ACP_CAPABLE_TOKEN_SET = new Set(ACP_CAPABLE_TOKENS);
-
-/**
- * Mirrors the main process's commandSupportsIntegratedMode(). `command` is
- * always just the binary (args live separately), so this takes the path's
- * basename directly rather than splitting on whitespace first — a
- * whitespace split would break an absolute path containing spaces (common
- * on Windows, e.g. `C:\Program Files\...\claude.exe`).
- */
-function commandSupportsIntegratedMode(command: string): boolean {
-  const trimmed = command.trim().replace(/^["']|["']$/g, "");
-  const token = trimmed.split(/[\\/]/).pop()?.toLowerCase() ?? "";
-  return ACP_CAPABLE_TOKEN_SET.has(token);
-}
 
 /** Splits a stored command string into a binary + args — see tokenizeCommand(). */
 function splitCommand(raw: string): { command: string; args: string[] } {
@@ -159,21 +145,26 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
   const installingLabelRef = useRef<string>("Adapter");
 
   const draftCommand = splitCommand(customCommand).command;
-  const integratedSupported = commandSupportsIntegratedMode(draftCommand) || acp;
-  const isRecognizedPreset = commandSupportsIntegratedMode(draftCommand);
+  const integratedSupported = isAcpCapableCommand(draftCommand) || acp;
+  const isRecognizedPreset = isAcpCapableCommand(draftCommand);
+
+  // Chat, "New from idea" and commit messages all need the adapter, whichever
+  // mode the agent is in, so offer the install without making the user open
+  // the editor to find it.
+  const showAdapterRow = adapterStatus && (editing || !adapterStatus.installed);
 
   function refreshAdapterStatus() {
     void api.getAcpAdapterStatus(agent.id).then(setAdapterStatus).catch(() => setAdapterStatus(null));
   }
 
   useEffect(() => {
-    if (!editing) return;
     refreshAdapterStatus();
     const off = api.onAcpAdapterInstallProgress(event => {
       if (event.npmPackage !== installingPackageRef.current) return;
       setInstallMessage(event.message);
       if (event.status === "done") {
         setInstalling(false);
+        setTestResult(null); // a "not installed" failure no longer applies
         installingPackageRef.current = null;
         onToast(`${installingLabelRef.current} installed`, "success");
         refreshAdapterStatus();
@@ -185,7 +176,7 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
     });
     return () => { off(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing]);
+  }, [agent.id, agent.command]);
 
   function beginEdit() {
     setName(agent.name);
@@ -199,7 +190,7 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
 
   async function save() {
     const { command, args } = splitCommand(customCommand);
-    const safeAcp = commandSupportsIntegratedMode(command) || acp;
+    const safeAcp = isAcpCapableCommand(command) || acp;
     const safeMode: AgentInvocationMode = safeAcp ? mode : "terminal";
     const updated: AgentRosterEntry = {
       ...agent,
@@ -208,7 +199,7 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
       args,
       env: pairsToEnv(envPairs),
       mode: safeMode,
-      acp: commandSupportsIntegratedMode(command) ? true : acp,
+      acp: isAcpCapableCommand(command) ? true : acp,
     };
     try {
       await onSave(updated);
@@ -220,7 +211,7 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
 
   async function runTest() {
     const { command, args } = splitCommand(customCommand);
-    const input: AgentTestInput = { name: name.trim() || command, command, args, env: pairsToEnv(envPairs), acp: commandSupportsIntegratedMode(command) || acp };
+    const input: AgentTestInput = { name: name.trim() || command, command, args, env: pairsToEnv(envPairs), acp: isAcpCapableCommand(command) || acp };
     setTesting(true);
     setTestResult(null);
     try {
@@ -340,6 +331,46 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
         </div>
       )}
 
+      {showAdapterRow && (
+        <div className="mt-2 space-y-1" data-testid={`${testId}-acp-adapter-row`}>
+          <div className="flex items-center gap-2 text-[11px]">
+            {adapterStatus.installed ? (
+              <span className="flex items-center gap-1 text-(--sg-primary)">
+                <CheckCircle2 size={12} /> {adapterStatus.label} ACP adapter installed
+              </span>
+            ) : (
+              <>
+                <span className="text-(--sg-text-faint)">
+                  Chat and AI features need a separate {adapterStatus.label} adapter (~{adapterStatus.approxSizeMb}MB) — not installed.
+                </span>
+                {adapterStatus.npmAvailable ? (
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1 rounded border border-(--sg-border) px-2 py-0.5 text-[11px] text-(--sg-text-dim) disabled:opacity-50 cursor-pointer bg-transparent"
+                    onClick={installAdapter}
+                    disabled={installing}
+                    data-testid={`${testId}-btn-install-acp-adapter`}
+                  >
+                    {installing ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />}
+                    {installing ? installMessage || "Installing…" : "Install"}
+                  </button>
+                ) : (
+                  <span className="text-(--sg-danger)">npm not found on PATH — can't install automatically.</span>
+                )}
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1 rounded border border-(--sg-border) px-1.5 py-0.5 text-[11px] text-(--sg-text-dim) cursor-pointer bg-transparent"
+                  onClick={refreshAdapterStatus}
+                  title="Re-check (e.g. after installing manually)"
+                >
+                  <RefreshCw size={11} />
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {editing && (
         <div className="mt-3 space-y-3 border-t border-(--sg-border) pt-3">
           <div className="flex gap-2">
@@ -429,46 +460,6 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
             {isRecognizedPreset && <span className="text-[10px] text-(--sg-text-faint)">Recognized ACP preset</span>}
           </div>
 
-          {adapterStatus && (
-            <div className="space-y-1" data-testid={`${testId}-acp-adapter-row`}>
-              <div className="flex items-center gap-2 text-[11px]">
-                {adapterStatus.installed ? (
-                  <span className="flex items-center gap-1 text-(--sg-primary)">
-                    <CheckCircle2 size={12} /> {adapterStatus.label} ACP adapter installed
-                  </span>
-                ) : (
-                  <>
-                    <span className="text-(--sg-text-faint)">
-                      {adapterStatus.label} ACP mode needs a separate adapter (~{adapterStatus.approxSizeMb}MB) — not installed.
-                    </span>
-                    {adapterStatus.npmAvailable ? (
-                      <button
-                        type="button"
-                        className="inline-flex items-center gap-1 rounded border border-(--sg-border) px-2 py-0.5 text-[11px] text-(--sg-text-dim) disabled:opacity-50 cursor-pointer bg-transparent"
-                        onClick={installAdapter}
-                        disabled={installing}
-                        data-testid={`${testId}-btn-install-acp-adapter`}
-                      >
-                        {installing ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />}
-                        {installing ? installMessage || "Installing…" : "Install"}
-                      </button>
-                    ) : (
-                      <span className="text-(--sg-danger)">npm not found on PATH — can't install automatically.</span>
-                    )}
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-1 rounded border border-(--sg-border) px-1.5 py-0.5 text-[11px] text-(--sg-text-dim) cursor-pointer bg-transparent"
-                      onClick={refreshAdapterStatus}
-                      title="Re-check (e.g. after installing manually)"
-                    >
-                      <RefreshCw size={11} />
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          )}
-
           <button
             type="button"
             className="rounded border border-(--sg-border) px-3 py-1.5 text-xs text-(--sg-text) cursor-pointer bg-transparent"
@@ -483,7 +474,7 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
   );
 }
 
-export function AgentsSection({ onToast }: Props) {
+export function AgentsSection({ onToast, onRosterChange }: Props) {
   const [roster, setRoster] = useState<AgentRoster | null>(null);
   const [loading, setLoading] = useState(true);
   const importInputRef = useRef<HTMLInputElement | null>(null);
@@ -491,14 +482,20 @@ export function AgentsSection({ onToast }: Props) {
   useEffect(() => {
     void api
       .getAgentRoster()
-      .then(setRoster)
+      .then(loaded => {
+        setRoster(loaded);
+        onRosterChange?.(loaded);
+      })
       .catch(() => undefined)
       .finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function persist(next: AgentRoster) {
-    setRoster(next);
+    // Saved first: rows look up their ACP adapter from the saved roster.
     await api.saveAgentRoster(next);
+    setRoster(next);
+    onRosterChange?.(next);
   }
 
   async function saveAgent(updated: AgentRosterEntry) {

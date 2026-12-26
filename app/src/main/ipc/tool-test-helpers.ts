@@ -10,19 +10,9 @@ import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import type { ToolTestResult } from "@sproutgit/types";
+import { shellPathReady } from "../shell-path.js";
 
 const execFileAsync = promisify(execFile);
-
-const SAFE_PATH = [
-  "/usr/local/bin",
-  "/opt/homebrew/bin",
-  "/opt/homebrew/sbin",
-  "/usr/bin",
-  "/bin",
-  "/usr/sbin",
-  "/sbin",
-  process.env.PATH ?? "",
-].join(":");
 
 /**
  * Known GUI editors that ship a CLI shim inside their macOS .app bundle at a
@@ -47,7 +37,7 @@ const MAC_APP_BUNDLE_CLIS: Record<
 };
 
 /** Falls back to a known .app bundle's embedded CLI binary on macOS when `cmd` isn't resolvable via PATH — see MAC_APP_BUNDLE_CLIS. */
-export async function resolveMacAppBundleCli(
+async function resolveMacAppBundleCli(
   cmd: string,
 ): Promise<string | null> {
   if (process.platform !== "darwin") return null;
@@ -83,18 +73,30 @@ export async function resolveCommandPath(cmd: string): Promise<string | null> {
     }
   }
   const whichCmd = process.platform === "win32" ? "where" : "which";
-  const envOpts =
-    process.platform !== "win32"
-      ? { env: { ...process.env, PATH: SAFE_PATH } }
-      : {};
+  await shellPathReady();
   try {
-    const { stdout } = await execFileAsync(whichCmd, [trimmed], envOpts);
+    const { stdout } = await execFileAsync(whichCmd, [trimmed]);
     const resolved = stdout.trim().split("\n")[0]?.trim() || null;
     if (resolved) return resolved;
   } catch {
     // fall through to the bundle-path fallback below
   }
   return resolveMacAppBundleCli(trimmed);
+}
+
+/** User-facing message for a command that couldn't start or exited with an error, in place of Node's raw one (`spawn x ENOENT`). */
+export function describeSpawnError(
+  bin: string,
+  error: unknown,
+): string {
+  if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+    return `Couldn't find "${bin}" on this computer. Install it, or enter its full path in Settings → AI.`;
+  }
+  // Node's own message repeats the full argv, which can hold a long prompt.
+  if (error instanceof Error && "code" in error && typeof error.code === "number") {
+    return `"${bin}" exited with code ${error.code}.`;
+  }
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** Truncates text for inline display near a settings row. */

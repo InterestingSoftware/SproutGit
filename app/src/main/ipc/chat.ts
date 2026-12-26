@@ -16,14 +16,11 @@
  * `ChatStreamEvent`s pushed to the renderer as EVENT_CHAT_STREAM.
  */
 import { BrowserWindow } from 'electron';
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { Readable, Writable } from 'node:stream';
 import {
   client,
   methods,
-  ndJsonStream,
-  PROTOCOL_VERSION,
   type ClientApp,
   type ClientConnection,
   type RequestPermissionOutcome,
@@ -40,9 +37,8 @@ import { log } from '../telemetry.js';
 import { attentionTracker } from './session-attention.js';
 import { FINISHED_ENTRY_TTL_MS } from '../attention-tracker.js';
 import { translateSessionUpdate, translatePermissionRequest, toChatConfigOptions, type TurnState } from './chat-acp-events.js';
-import { resolveCommandPath } from './tool-test-helpers.js';
 import { getAcpLaunchSpecForAgent } from './agents.js';
-import { resolveAcpAdapterBin } from './acp-adapters.js';
+import { describeEarlyStop, openAcpSession, spawnAcpAgent } from './acp-agent.js';
 
 type ChatSession = {
   id: string;
@@ -67,20 +63,8 @@ function send(win: BrowserWindow | undefined, sessionId: string, event: ChatStre
 }
 
 function resultEventFromStopReason(stopReason: StopReason): ChatStreamEvent {
-  switch (stopReason) {
-    case 'end_turn':
-      return { type: 'result', success: true, summary: '' };
-    case 'cancelled':
-      return { type: 'result', success: false, summary: 'Cancelled.' };
-    case 'max_tokens':
-      return { type: 'result', success: false, summary: 'The agent stopped after reaching its maximum output length.' };
-    case 'max_turn_requests':
-      return { type: 'result', success: false, summary: 'The agent stopped after reaching the maximum number of turn requests.' };
-    case 'refusal':
-      return { type: 'result', success: false, summary: 'The agent declined to continue with this request.' };
-    default:
-      return { type: 'result', success: true, summary: '' };
-  }
+  const earlyStop = describeEarlyStop(stopReason);
+  return { type: 'result', success: earlyStop === null, summary: earlyStop ?? '' };
 }
 
 /** Builds the ACP client app for a session, forwarding session updates and permission requests to the renderer. */
@@ -104,41 +88,11 @@ function createClientApp(getSession: () => ChatSession): ClientApp {
     }));
 }
 
-/**
- * Spawns the configured agent in ACP mode and completes the `initialize` /
- * `session/new` handshake. Races the handshake against the child process
- * exiting early (bad binary, missing auth, etc.) so a startup failure
- * surfaces as a clear rejection instead of a hang.
- */
+/** Starts the configured agent in ACP mode (see acp-agent.ts) and wires its lifecycle to the chat session. */
 async function spawnAcpSession(agent: AgentRosterEntry, worktreePath: string, userDataPath: string): Promise<ChatSession> {
-  const spec = getAcpLaunchSpecForAgent(agent);
-  if (!spec) throw new Error('The configured agent does not support Agent Client Protocol (ACP) mode.');
-
-  const resolvedBin = spec.npmPackage
-    ? await resolveAcpAdapterBin(userDataPath, spec)
-    : await resolveCommandPath(spec.bin);
-  if (!resolvedBin) {
-    const hint = spec.npmPackage
-      ? ` Install it from Settings → AI Agents, or run: npm install -g ${spec.npmPackage}`
-      : '';
-    throw new Error(`Could not find "${spec.bin}" (${spec.label}'s ACP mode) on PATH.${hint}`);
-  }
-
-  // spawn() itself can throw synchronously for a bad binary on some
-  // platforms; this propagates straight out of spawnAcpSession, which is
-  // always awaited inside a handle()-wrapped IPC handler that already logs
-  // and rethrows any error, so no separate try/catch is needed here.
-  const child = spawn(resolvedBin, spec.args, {
-    cwd: worktreePath,
-    env: { ...process.env, ...agent.env },
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-
-  let stderrBuf = '';
-  child.stderr.on('data', d => { stderrBuf += String(d); });
-
-  const stream = ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout));
-  const connection = createClientApp(() => session).connect(stream);
+  const proc = await spawnAcpAgent(agent, worktreePath, userDataPath);
+  const { child } = proc;
+  const connection = createClientApp(() => session).connect(proc.stream);
 
   const session: ChatSession = {
     id: randomUUID(),
@@ -162,23 +116,9 @@ async function spawnAcpSession(agent: AgentRosterEntry, worktreePath: string, us
     sessionWindows.delete(session.id);
   });
 
-  // Races the ACP handshake against an early process death so a bad binary
-  // or missing auth surfaces as a clear rejection instead of a hang.
-  const earlyExit = new Promise<never>((_, reject) => {
-    child.once('error', err => reject(err));
-    child.once('exit', code => reject(new Error(stderrBuf.trim() || `Agent exited during startup with code ${code}`)));
-  });
-  earlyExit.catch(() => undefined);
-
-  await Promise.race([
-    (async () => {
-      await connection.agent.request(methods.agent.initialize, { protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} });
-      const newSessionResponse = await connection.agent.request(methods.agent.session.new, { cwd: worktreePath, mcpServers: [] });
-      session.acpSessionId = newSessionResponse.sessionId;
-      session.configOptions = toChatConfigOptions(newSessionResponse.configOptions);
-    })(),
-    earlyExit,
-  ]);
+  const newSessionResponse = await openAcpSession(proc, connection, worktreePath);
+  session.acpSessionId = newSessionResponse.sessionId;
+  session.configOptions = toChatConfigOptions(newSessionResponse.configOptions);
 
   return session;
 }
@@ -216,7 +156,7 @@ export function registerChatHandlers(configDb: ConfigDb, userDataPath: string): 
       throw new Error('The configured agent does not support Integrated (ACP) mode — use Terminal mode instead.');
     }
     if (agent.mode !== 'integrated') {
-      throw new Error('Integrated mode is not enabled for the configured agent. Switch to Integrated mode in Settings → AI Agents.');
+      throw new Error('Integrated mode is not enabled for the configured agent. Switch to Integrated mode in Settings → AI.');
     }
 
     const session = await spawnAcpSession(agent, args.worktreePath, userDataPath);

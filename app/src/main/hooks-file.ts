@@ -26,7 +26,7 @@ import type {
 } from '@sproutgit/types';
 
 export const REPO_HOOKS_FILENAME = 'sproutgit.hooks.json';
-export const LOCAL_HOOKS_RELATIVE_PATH = ['.sproutgit', 'local-hooks.json'];
+const LOCAL_HOOKS_RELATIVE_PATH = ['.sproutgit', 'local-hooks.json'];
 
 export function repoHooksFilePath(worktreePath: string): string {
   return join(worktreePath, REPO_HOOKS_FILENAME);

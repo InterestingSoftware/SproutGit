@@ -9,6 +9,7 @@ import {
   tabKey,
 } from "../stores/editor-store.js";
 import { qk } from "../queries.js";
+import { createInvalidationBatcher } from "../refresh-scheduling.js";
 import type { ToastFn } from "../toast-context.js";
 import type { FileChangedEvent, WorktreeInfo } from "@sproutgit/types";
 
@@ -93,19 +94,22 @@ export function useWorkspaceFileWatchers(params: {
       .catch((err: unknown) =>
         toast(`Failed to watch workspace for changes: ${String(err)}`, "error"),
       );
+    const batcher = createInvalidationBatcher(qc);
     const offWorktree = api.onWorktreeChanged(() => {
-      void qc.invalidateQueries({ queryKey: qk.worktrees(gitRepoPath) });
-      void qc.invalidateQueries({ queryKey: qk.worktreeHealth(gitRepoPath) });
+      batcher.invalidate(qk.worktrees(gitRepoPath), qk.worktreeHealth(gitRepoPath));
     });
     const offRefs = api.onGitRefsChanged(() => {
-      void qc.invalidateQueries({ queryKey: qk.commits(gitRepoPath) });
-      void qc.invalidateQueries({ queryKey: qk.refs(gitRepoPath) });
-      void qc.invalidateQueries({ queryKey: qk.worktreeHealth(gitRepoPath) });
+      batcher.invalidate(
+        qk.commits(gitRepoPath),
+        qk.refs(gitRepoPath),
+        qk.worktreeHealth(gitRepoPath),
+      );
     });
     return () => {
       void api.stopWatching(gitRepoPath).catch(() => undefined);
       offWorktree();
       offRefs();
+      batcher.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gitRepoPath]);
@@ -118,22 +122,23 @@ export function useWorkspaceFileWatchers(params: {
   //
   // It also doubles as a fast path for the Changes tab's status query: any
   // content change likely means `git status` changed too, so invalidate it
-  // immediately instead of waiting on its 15s poll (kept as a fallback for
-  // changes this watcher can't see, e.g. an index/stash operation from
-  // another tool with no working-tree file write).
+  // (batched, since one agent edit can emit hundreds of events) instead of
+  // waiting on its 15s poll (kept as a fallback for changes this watcher can't
+  // see, e.g. an index/stash operation from another tool with no working-tree
+  // file write).
   useEffect(() => {
     const worktreePath = activeWorktreePath;
     if (!worktreePath) return;
 
+    const batcher = createInvalidationBatcher(qc);
     void api.startFileWatching(worktreePath);
     const offFileChanged = api.onFileChanged((event: FileChangedEvent) => {
       if (event.worktreePath !== worktreePath) return;
-      void qc.invalidateQueries({ queryKey: qk.fileTree(worktreePath) });
       // useWorktreeChangeCounts keys its per-worktree queries by
       // qk.worktreeStatus(wt.path) (see queries.ts) — qk.worktreeChangeCounts
       // itself is never used as an actual query key, so invalidating it here
       // would be a no-op.
-      void qc.invalidateQueries({ queryKey: qk.worktreeStatus(worktreePath) });
+      batcher.invalidate(qk.fileTree(worktreePath), qk.worktreeStatus(worktreePath));
 
       const key = tabKey(worktreePath, event.relativePath);
       if (!useEditorStore.getState().tabs[key]) return;
@@ -157,6 +162,7 @@ export function useWorkspaceFileWatchers(params: {
     return () => {
       void api.stopFileWatching(worktreePath);
       offFileChanged();
+      batcher.dispose();
     };
   }, [activeWorktreePath, gitRepoPath, qc]);
 

@@ -1,4 +1,4 @@
-import { goHome, monitorErrors, waitForToast, E2E_TIMEOUT_MS } from '../helpers.js';
+import { fakeAcpAgentScript, goHome, monitorErrors, waitForToast, E2E_TIMEOUT_MS } from '../helpers.js';
 import { mkdtempSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -13,8 +13,8 @@ import { tmpdir } from 'os';
  * *same* configured command, since the app only stores one agent
  * command/args pair:
  *  - The one-shot "generate a name/stack" call (project-idea-generator.ts)
- *    spawns it via execFile with no SPROUTGIT_* env — reads the full prompt
- *    from stdin, prints a fixed JSON response, and exits.
+ *    talks to it over ACP with no SPROUTGIT_* env — it answers the prompt
+ *    with a fixed JSON response.
  *  - The "scaffold this" terminal launch (agents.ts' AGENT_LAUNCH) spawns it
  *    via node-pty with SPROUTGIT_AGENT set — idles briefly so the terminal
  *    tab has time to render, echoes whatever it reads on stdin (the kickoff
@@ -44,11 +44,7 @@ if (process.env.SPROUTGIT_AGENT) {
   });
   setInterval(() => {}, 1000);
 } else {
-  let d = '';
-  process.stdin.on('data', c => { d += c; });
-  process.stdin.on('end', () => {
-    console.log(JSON.stringify({ name: ${JSON.stringify(GENERATED_NAME)}, techStack: ${JSON.stringify(GENERATED_STACK)}, description: ${JSON.stringify(GENERATED_DESCRIPTION)} }));
-  });
+  ${fakeAcpAgentScript(JSON.stringify({ name: GENERATED_NAME, techStack: GENERATED_STACK, description: GENERATED_DESCRIPTION }))}
 }
 `;
 
@@ -60,7 +56,7 @@ async function seedTestAgent(): Promise<void> {
         .then(() => undefined, (e: unknown) => String(e));
     },
     {
-      agents: [{ id: 'e2e-test-agent', name: 'E2E Test Agent', command: 'node', args: ['-e', TEST_AGENT_SCRIPT], env: {}, mode: 'terminal', acp: false }],
+      agents: [{ id: 'e2e-test-agent', name: 'E2E Test Agent', command: 'node', args: ['-e', TEST_AGENT_SCRIPT], env: {}, mode: 'terminal', acp: true }],
       defaultAgentId: 'e2e-test-agent',
     }
   );

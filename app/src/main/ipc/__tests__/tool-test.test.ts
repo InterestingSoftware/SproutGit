@@ -19,7 +19,7 @@ type Handler = (event: unknown, ...args: unknown[]) => Promise<ToolTestResult>;
 
 function getHandler(channel: string): Handler {
   handleMock.mockClear();
-  registerToolTestHandlers();
+  registerToolTestHandlers({} as never, '/tmp/sg-test-userdata');
   const call = handleMock.mock.calls.find(c => c[0] === channel);
   if (!call) throw new Error(`${channel} handler was not registered`);
   return call[1] as Handler;
@@ -160,14 +160,14 @@ describe('TOOLTEST_COMMIT_MESSAGE_GENERATOR', { timeout: 20_000 }, () => {
 
   it('reports an error when no command is configured', async () => {
     const handler = getHandler(IPC.TOOLTEST_COMMIT_MESSAGE_GENERATOR);
-    const settings: CommitMessageGeneratorSettings = { presetId: 'custom', command: '', args: [] };
+    const settings: CommitMessageGeneratorSettings = { kind: 'command', command: '', args: [] };
     const result = await handler({}, settings);
     expect(result).toEqual({ ok: false, resolvedCommand: '', detail: '', error: 'No commit message generator configured.' });
   });
 
   it('reports "command not found" for an unresolvable generator command', async () => {
     const handler = getHandler(IPC.TOOLTEST_COMMIT_MESSAGE_GENERATOR);
-    const settings: CommitMessageGeneratorSettings = { presetId: 'custom', command: 'sproutgit-definitely-not-a-real-generator-xyz', args: [] };
+    const settings: CommitMessageGeneratorSettings = { kind: 'command', command: 'sproutgit-definitely-not-a-real-generator-xyz', args: [] };
     const result = await handler({}, settings);
     expect(result.ok).toBe(false);
     expect(result.error).toContain('Command not found on PATH');
@@ -178,7 +178,7 @@ describe('TOOLTEST_COMMIT_MESSAGE_GENERATOR', { timeout: 20_000 }, () => {
     // Script reads stdin (the real staged diff) and echoes a fixed message —
     // proving the diff was actually piped in, not just that the process ran.
     const script = "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{process.stdout.write(d.includes('README') ? 'feat: update readme' : 'no diff seen');process.exit(0);});";
-    const settings: CommitMessageGeneratorSettings = { presetId: 'custom', command: NODE, args: ['-e', script] };
+    const settings: CommitMessageGeneratorSettings = { kind: 'command', command: NODE, args: ['-e', script] };
     const result = await handler({}, settings);
     expect(result.ok).toBe(true);
     expect(result.detail).toContain('feat: update readme');
@@ -189,7 +189,7 @@ describe('TOOLTEST_COMMIT_MESSAGE_GENERATOR', { timeout: 20_000 }, () => {
     // Extra positional args (beyond the -e script) start at process.argv[1].
     const script = "process.stdout.write('recent:' + process.argv[1]); process.exit(0);";
     const settings: CommitMessageGeneratorSettings = {
-      presetId: 'custom',
+      kind: 'command',
       command: NODE,
       args: ['-e', script, '$SPROUTGIT_RECENT_COMMITS'],
     };
@@ -201,7 +201,7 @@ describe('TOOLTEST_COMMIT_MESSAGE_GENERATOR', { timeout: 20_000 }, () => {
   it('reports failure when the generator exits non-zero', async () => {
     const handler = getHandler(IPC.TOOLTEST_COMMIT_MESSAGE_GENERATOR);
     const settings: CommitMessageGeneratorSettings = {
-      presetId: 'custom',
+      kind: 'command',
       command: NODE,
       args: ['-e', "process.stderr.write('auth error');process.exit(1)"],
     };
@@ -213,7 +213,7 @@ describe('TOOLTEST_COMMIT_MESSAGE_GENERATOR', { timeout: 20_000 }, () => {
   it('reports failure when the generator produces no output', async () => {
     const handler = getHandler(IPC.TOOLTEST_COMMIT_MESSAGE_GENERATOR);
     const settings: CommitMessageGeneratorSettings = {
-      presetId: 'custom',
+      kind: 'command',
       command: NODE,
       args: ['-e', 'process.exit(0)'],
     };

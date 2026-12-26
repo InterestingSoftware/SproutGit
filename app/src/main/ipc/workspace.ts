@@ -12,7 +12,6 @@ import { waitForIdleRepo, listWorktrees } from '@sproutgit/git';
 import {
   worktreeMetadata,
   hookRuns,
-  nestedRepoSyncRules,
   workspaceState,
 } from '@sproutgit/database/schema/workspace';
 
@@ -29,7 +28,7 @@ export function workspaceDbPath(workspacePath: string): string {
  * mcp.ts, agents.ts and hooks.ts already use for this same DB, rather than
  * caching a per-workspace connection.
  *
- * These handlers (worktree metadata get/set, prune, provenance, per-workspace
+ * These handlers (worktree metadata reads/writes, prune, per-workspace
  * UI state) are all low-frequency, one-off reads/writes — not hot paths — so
  * re-opening per call is cheap: all migrations are already applied on a normal
  * open, so drizzle's migrate() step is a sub-millisecond no-op.
@@ -37,7 +36,7 @@ export function workspaceDbPath(workspacePath: string): string {
  * Not holding a cached connection is also what keeps a workspace folder
  * deletable/movable immediately after WORKSPACE_CLOSE. The renderer keeps
  * polling for a short window after the user navigates away (worktree-metadata
- * reads, provenance/nested-repo lists, …), and those late IPC reads aren't
+ * reads, …), and those late IPC reads aren't
  * cancelled the instant their component unmounts. If this module cached a
  * connection, such a late read landing just after close would re-open and
  * re-cache a handle that nothing would ever close again — and an open sqlite
@@ -234,10 +233,6 @@ export function registerWorkspaceHandlers(configDb: ConfigDb): void {
         .where(eq(worktreeMetadata.worktreePath, args.worktreePath))
         .get() ?? null));
 
-  handle(IPC.WORKTREE_SET_META, (_e, args: SetWorktreeMetaArgs) => {
-    setWorktreeMeta(args);
-  });
-
   // Drops worktree_metadata rows for paths git no longer reports (deleted
   // externally, or removed via `git worktree remove` outside the app). This
   // mirrors `git worktree prune` semantics for our own bookkeeping only —
@@ -253,74 +248,4 @@ export function registerWorkspaceHandlers(configDb: ConfigDb): void {
   // Hook CRUD/listing (HOOK_LIST/CREATE/UPDATE/DELETE/TOGGLE) live in
   // ipc/hooks.ts now — they read/write local-hooks.json and merge in repo
   // hooks, rather than the DB tables this file used to own directly.
-
-  handle(IPC.HOOK_RUN_LOG, (_e, args: {
-    workspacePath: string;
-    id: string;
-    hookId: string;
-    hookName: string;
-    trigger: string;
-    worktreePath: string;
-    status: 'success' | 'failure' | 'skipped' | 'timeout';
-    stdoutSnippet?: string;
-    stderrSnippet?: string;
-    errorMessage?: string;
-  }) => {
-    withWorkspaceDb(args.workspacePath, db =>
-      db.insert(hookRuns).values({
-        id: args.id,
-        hookId: args.hookId,
-        hookName: args.hookName,
-        trigger: args.trigger,
-        worktreePath: args.worktreePath,
-        status: args.status,
-        stdoutSnippet: args.stdoutSnippet ?? null,
-        stderrSnippet: args.stderrSnippet ?? null,
-        errorMessage: args.errorMessage ?? null,
-        ranAt: new Date(),
-      }).run());
-  });
-
-  // ── Worktree provenance ────────────────────────────────────────────────────
-  handle(IPC.WORKTREE_LIST_PROVENANCE, (_e, workspacePath: string) =>
-    withWorkspaceDb(workspacePath, db => db.select().from(worktreeMetadata).all()));
-
-  handle(IPC.WORKTREE_GET_PROVENANCE, (_e, args: {
-    workspacePath: string;
-    worktreePath: string;
-  }) =>
-    withWorkspaceDb(args.workspacePath, db =>
-      db.select().from(worktreeMetadata)
-        .where(eq(worktreeMetadata.worktreePath, args.worktreePath))
-        .get() ?? null));
-
-  // ── Nested repo sync rules ─────────────────────────────────────────────────
-  handle(IPC.NESTED_REPO_LIST, (_e, workspacePath: string) =>
-    withWorkspaceDb(workspacePath, db => db.select().from(nestedRepoSyncRules).all()));
-
-  handle(IPC.NESTED_REPO_UPSERT, (_e, args: {
-    workspacePath: string;
-    repoRelativePath: string;
-    enabled: boolean;
-  }) => {
-    const now = new Date();
-    withWorkspaceDb(args.workspacePath, db =>
-      db.insert(nestedRepoSyncRules)
-        .values({ repoRelativePath: args.repoRelativePath, enabled: args.enabled, createdAt: now, updatedAt: now })
-        .onConflictDoUpdate({
-          target: nestedRepoSyncRules.repoRelativePath,
-          set: { enabled: args.enabled, updatedAt: now },
-        })
-        .run());
-  });
-
-  handle(IPC.NESTED_REPO_DELETE, (_e, args: {
-    workspacePath: string;
-    repoRelativePath: string;
-  }) => {
-    withWorkspaceDb(args.workspacePath, db =>
-      db.delete(nestedRepoSyncRules)
-        .where(eq(nestedRepoSyncRules.repoRelativePath, args.repoRelativePath))
-        .run());
-  });
 }

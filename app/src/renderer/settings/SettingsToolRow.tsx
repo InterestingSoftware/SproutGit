@@ -28,6 +28,8 @@ type Props = {
   /** Preset quick-pick buttons shown while editing. */
   presets?: ToolPreset[];
   onSelectPreset?: (id: string) => void;
+  /** Hides the custom command input, for a selected preset that isn't a command. */
+  hideCustom?: boolean;
   /** Custom command input, shown while editing. */
   customValue: string;
   onCustomValueChange: (value: string) => void;
@@ -50,6 +52,7 @@ export function SettingsToolRow({
   currentValueLabel,
   presets = [],
   onSelectPreset,
+  hideCustom = false,
   customValue,
   onCustomValueChange,
   customPlaceholder,
@@ -144,29 +147,32 @@ export function SettingsToolRow({
                   type="button"
                   className={`rounded border px-3 py-1.5 text-xs cursor-pointer ${preset.active ? 'border-(--sg-primary) text-(--sg-primary)' : 'border-(--sg-border) text-(--sg-text-dim)'}`}
                   onClick={() => onSelectPreset?.(preset.id)}
+                  data-testid={testId ? `${testId}-preset-${preset.id}` : undefined}
                 >
                   {preset.name}
                 </button>
               ))}
             </div>
           )}
-          <div className="flex gap-2">
-            <input
-              value={customValue}
-              onChange={e => onCustomValueChange(e.target.value)}
-              className="min-w-0 flex-1 rounded border border-(--sg-input-border) bg-(--sg-input-bg) px-2.5 py-1.5 font-mono text-xs text-(--sg-text)"
-              placeholder={customPlaceholder}
-              data-testid={testId ? `${testId}-input-custom` : undefined}
-            />
-            <button
-              type="button"
-              className="rounded border border-(--sg-border) px-3 py-1.5 text-xs text-(--sg-text) cursor-pointer bg-transparent"
-              onClick={() => void onSaveCustom()}
-              data-testid={testId ? `${testId}-btn-save` : undefined}
-            >
-              Save
-            </button>
-          </div>
+          {!hideCustom && (
+            <div className="flex gap-2">
+              <input
+                value={customValue}
+                onChange={e => onCustomValueChange(e.target.value)}
+                className="min-w-0 flex-1 rounded border border-(--sg-input-border) bg-(--sg-input-bg) px-2.5 py-1.5 font-mono text-xs text-(--sg-text)"
+                placeholder={customPlaceholder}
+                data-testid={testId ? `${testId}-input-custom` : undefined}
+              />
+              <button
+                type="button"
+                className="rounded border border-(--sg-border) px-3 py-1.5 text-xs text-(--sg-text) cursor-pointer bg-transparent"
+                onClick={() => void onSaveCustom()}
+                data-testid={testId ? `${testId}-btn-save` : undefined}
+              >
+                Save
+              </button>
+            </div>
+          )}
           {editExtra}
         </div>
       )}

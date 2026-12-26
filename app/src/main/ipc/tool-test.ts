@@ -11,7 +11,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IPC } from '@sproutgit/types';
 import type { CommitMessageGeneratorSettings } from '@sproutgit/types';
+import { getAgentRoster, resolveRosterAgent, type ConfigDb } from '@sproutgit/database';
 import { handle } from './handle.js';
+import { generateCommitMessage } from './commit-message-generator.js';
 import {
   resolveCommandPath,
   splitCommand,
@@ -23,12 +25,14 @@ import {
 
 const execFileAsync = promisify(execFile);
 
+const COMMIT_MESSAGE_TEST_TIMEOUT_MS = 60_000;
+
 /** Substitutes $LOCAL / $REMOTE / $MERGED / $BASE tokens the same way Git does for diff/merge tool commands. */
 function substituteDiffMergeVars(args: string[], vars: Record<string, string>): string[] {
   return args.map(a => a.replace(/\$(LOCAL|REMOTE|MERGED|BASE)\b/g, (m, name: string) => vars[name] ?? m));
 }
 
-export function registerToolTestHandlers(): void {
+export function registerToolTestHandlers(configDb: ConfigDb, userDataPath: string): void {
   // ── Editor ──────────────────────────────────────────────────────────────
   handle(IPC.TOOLTEST_EDITOR, async (_e, configuredEditor: string) => {
     const { bin, args } = splitCommand(configuredEditor);
@@ -118,17 +122,22 @@ export function registerToolTestHandlers(): void {
 
   // ── Commit message generator ─────────────────────────────────────────────
   handle(IPC.TOOLTEST_COMMIT_MESSAGE_GENERATOR, async (_e, settings: CommitMessageGeneratorSettings) => {
-    const command = typeof settings?.command === 'string' ? settings.command.trim() : '';
-    const rawArgs = Array.isArray(settings?.args) ? settings.args.filter((a): a is string => typeof a === 'string') : [];
-    if (!command) return errResult('', 'No commit message generator configured.');
-
-    const resolved = await resolveCommandPath(command);
-    if (!resolved) return errResult(command, `Command not found on PATH: ${command}`);
+    let label: string;
+    if (settings.kind === 'command') {
+      const command = settings.command.trim();
+      if (!command) return errResult('', 'No commit message generator configured.');
+      const resolved = await resolveCommandPath(command);
+      if (!resolved) return errResult(command, `Command not found on PATH: ${command}`);
+      settings = { ...settings, command: resolved };
+      label = [resolved, ...settings.args].join(' ');
+    } else {
+      label = resolveRosterAgent(getAgentRoster(configDb), settings.agentId ?? undefined).name;
+    }
 
     return withTmp('sg-test-commitmsg-', async dir => {
       // Build a tiny real git repo, stage a trivial file diff, and run the
-      // real generator command end-to-end against it — same code path
-      // (execFile + stdin diff) as the production commitmsg:generate handler.
+      // real generator end-to-end against it — the same function the
+      // production commitmsg:generate handler calls.
       const git = (gitArgs: string[]) => execFileAsync('git', gitArgs, { cwd: dir });
       try {
         await git(['init', '-q']);
@@ -140,41 +149,20 @@ export function registerToolTestHandlers(): void {
         writeFileSync(join(dir, 'README.md'), '# Hello\n\nAdded a line for the test.\n', 'utf8');
         await git(['add', 'README.md']);
       } catch (err) {
-        return errResult(resolved, `Failed to set up scratch git repo: ${err instanceof Error ? err.message : String(err)}`);
+        return errResult(label, `Failed to set up scratch git repo: ${err instanceof Error ? err.message : String(err)}`);
       }
 
       const { stdout: diff } = await execFileAsync('git', ['diff', '--cached'], { cwd: dir });
-      const substitutedArgs = rawArgs.map(a => a.replace(/\$\{?SPROUTGIT_RECENT_COMMITS\}?/g, 'initial commit'));
-      const resolvedCommand = `${resolved} ${substitutedArgs.join(' ')}`;
-
-      return new Promise(resolve => {
-        let child: ReturnType<typeof import('node:child_process').execFile>;
-        try {
-          child = execFile(
-            resolved,
-            substitutedArgs,
-            { cwd: dir, timeout: 20_000, maxBuffer: 10 * 1024 * 1024 },
-            (error, stdout, stderr) => {
-              if (error) {
-                resolve(errResult(resolvedCommand, error.killed ? 'Generator timed out after 20s.' : (stderr.trim() || error.message), truncate(stdout + stderr)));
-                return;
-              }
-              const message = stdout.trim();
-              if (!message) {
-                resolve(errResult(resolvedCommand, 'Generator produced no output.', truncate(stderr)));
-                return;
-              }
-              resolve(okResult(resolvedCommand, `Generated message: "${truncate(message, 200)}"`));
-            },
-          );
-        } catch (err) {
-          resolve(errResult(resolvedCommand, err instanceof Error ? err.message : String(err)));
-          return;
-        }
-        child.stdin?.on('error', () => { /* surfaced via callback */ });
-        child.stdin?.write(diff);
-        child.stdin?.end();
-      });
+      const result = await generateCommitMessage({
+        settings,
+        diff,
+        recentSubjects: ['initial commit'],
+        worktreePath: dir,
+        timeoutMs: COMMIT_MESSAGE_TEST_TIMEOUT_MS,
+      }, configDb, userDataPath);
+      return result.error === undefined
+        ? okResult(label, `Generated message: "${truncate(result.message, 200)}"`)
+        : errResult(label, result.error);
     });
   });
 }

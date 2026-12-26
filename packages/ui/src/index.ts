@@ -8,26 +8,22 @@ export { linkifyIssueRefs, matchIssueRef } from './issuetracker-linkify.js';
 export { CommandPalette } from './components/CommandPalette.js';
 export type { CommandPaletteItem } from './components/CommandPalette.js';
 
-export { ConfirmDialog } from './components/ConfirmDialog.js';
-
 export { ErrorModal } from './components/ErrorModal.js';
 export type { ErrorModalData } from './components/ErrorModal.js';
 
 export { languageForPath } from './file-language.js';
 
-export { ContextMenuProvider, useContextMenu } from './components/ContextMenu.js';
+export { highlightCode, highlightLanguageForPath } from './highlight.js';
 
-export { DiffViewer } from './components/DiffViewer.js';
+export { escapeHtml } from './html-escape.js';
+
+export { ContextMenuProvider, useContextMenu } from './components/ContextMenu.js';
 
 export { MonacoEditor } from './components/MonacoEditor';
 
 export { ResizableSidebar } from './components/ResizableSidebar.js';
 
-export { Select } from './components/Select.js';
-
 export { StagingPanel } from './components/StagingPanel.js';
-
-export { StashPanel } from './components/StashPanel.js';
 
 export { Spinner } from './components/Spinner.js';
 

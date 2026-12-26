@@ -37,8 +37,6 @@ import type {
   GitOpProgressEvent,
   TerminalInfo,
   WorktreeMetaRow,
-  WorktreeProvenance,
-  NestedRepoSyncRule,
   RecentWorkspace,
   CreateWorktreeResult,
   WorktreeDeleteResult,
@@ -65,9 +63,6 @@ import type {
   McpSessionDoneEvent,
   GlobalErrorEvent,
   ProjectIdeaGenerateResult,
-  AiProviderConfig,
-  AiProviderStatus,
-  AiProviderCatalog,
   SessionAttention,
   AgentSessionStatusEvent,
   ShowAgentNotificationArgs,
@@ -208,9 +203,6 @@ const api = {
   getDiffContent: (repoPath: string, range: string, file?: string): Promise<string> =>
     invoke(IPC.GIT_DIFF_CONTENT, file ? { repoPath, range, file } : { repoPath, range }),
 
-  getWorkingDiff: (worktreePath: string, file?: string): Promise<string> =>
-    invoke(IPC.GIT_WORKING_DIFF, file ? { worktreePath, file } : { worktreePath }),
-
   getUnstagedFileDiff: (worktreePath: string, file: string): Promise<string> =>
     invoke(IPC.GIT_UNSTAGED_FILE_DIFF, { worktreePath, file }),
 
@@ -337,37 +329,6 @@ const api = {
   getWorktreeMeta: (workspacePath: string, worktreePath: string): Promise<WorktreeMetaRow | null> =>
     invoke(IPC.WORKTREE_GET_META, { workspacePath, worktreePath }),
 
-  setWorktreeMeta: (args: {
-    workspacePath: string;
-    worktreePath: string;
-    branch?: string;
-    sourceRef?: string;
-    rootRepoPath?: string;
-    issueRef?: string | null;
-    issueTitle?: string | null;
-  }): Promise<void> =>
-    invoke(IPC.WORKTREE_SET_META, args),
-
-  listWorktreeProvenance: (workspacePath: string): Promise<WorktreeProvenance[]> =>
-    invoke(IPC.WORKTREE_LIST_PROVENANCE, workspacePath),
-
-  getWorktreeProvenance: (workspacePath: string, worktreePath: string): Promise<WorktreeProvenance | null> =>
-    invoke(IPC.WORKTREE_GET_PROVENANCE, { workspacePath, worktreePath }),
-
-  // ── Nested repos ──────────────────────────────────────────────────────────
-  listNestedRepos: (workspacePath: string): Promise<NestedRepoSyncRule[]> =>
-    invoke(IPC.NESTED_REPO_LIST, workspacePath),
-
-  upsertNestedRepo: (args: {
-    workspacePath: string;
-    repoRelativePath: string;
-    enabled: boolean;
-  }): Promise<void> =>
-    invoke(IPC.NESTED_REPO_UPSERT, args),
-
-  deleteNestedRepo: (workspacePath: string, repoRelativePath: string): Promise<void> =>
-    invoke(IPC.NESTED_REPO_DELETE, { workspacePath, repoRelativePath }),
-
   // ── Hooks ─────────────────────────────────────────────────────────────────
   listHooks: (workspacePath: string, worktreePath: string | null): Promise<HookListResult> =>
     invoke(IPC.HOOK_LIST, { workspacePath, worktreePath }),
@@ -419,20 +380,6 @@ const api = {
     source?: WorktreeSwitchHookSource;
   }): Promise<void> =>
     invoke(IPC.HOOK_RUN_TRIGGER, args),
-
-  logHookRun: (args: {
-    workspacePath: string;
-    id: string;
-    hookId: string;
-    hookName: string;
-    trigger: string;
-    worktreePath: string;
-    status: 'success' | 'failure' | 'skipped' | 'timeout';
-    stdoutSnippet?: string;
-    stderrSnippet?: string;
-    errorMessage?: string;
-  }): Promise<void> =>
-    invoke(IPC.HOOK_RUN_LOG, args),
 
   onHookProgress: (callback: (event: HookProgressEvent) => void) => {
     const handler = (_e: Electron.IpcRendererEvent, payload: HookProgressEvent) => callback(payload);
@@ -593,9 +540,6 @@ const api = {
 
   deleteSetting: (key: string): Promise<void> =>
     invoke(IPC.SETTINGS_DELETE, key),
-
-  getAllSettings: (): Promise<{ key: string; value: string }[]> =>
-    invoke(IPC.SETTINGS_GET_ALL),
 
   // ── System ────────────────────────────────────────────────────────────────
   appVersion: (): Promise<string> =>
@@ -789,28 +733,6 @@ const api = {
 
   mcpGetManualSnippet: (workspacePath: string, client?: McpClientId): Promise<string> =>
     invoke(IPC.MCP_GET_MANUAL_SNIPPET, client ? { workspacePath, client } : { workspacePath }),
-
-  // ── AI provider registry ──────────────────────────────────────────────────
-  listAiProviders: (): Promise<AiProviderStatus[]> =>
-    invoke(IPC.AI_PROVIDER_LIST),
-
-  upsertAiProvider: (config: AiProviderConfig, apiKey?: string): Promise<AiProviderStatus> =>
-    invoke(IPC.AI_PROVIDER_UPSERT, apiKey !== undefined ? { config, apiKey } : { config }),
-
-  deleteAiProvider: (providerId: string): Promise<void> =>
-    invoke(IPC.AI_PROVIDER_DELETE, providerId),
-
-  clearAiProviderApiKey: (providerId: string): Promise<AiProviderStatus | null> =>
-    invoke(IPC.AI_PROVIDER_CLEAR_API_KEY, providerId),
-
-  getAiProviderCatalog: (providerId: string): Promise<AiProviderCatalog> =>
-    invoke(IPC.AI_PROVIDER_GET_CATALOG, providerId),
-
-  refreshAiProviderCatalog: (providerId: string): Promise<AiProviderCatalog> =>
-    invoke(IPC.AI_PROVIDER_REFRESH_CATALOG, providerId),
-
-  listAllAiProviderCatalogs: (): Promise<AiProviderCatalog[]> =>
-    invoke(IPC.AI_PROVIDER_LIST_ALL_CATALOGS),
 
   // ── Global error reporting ────────────────────────────────────────────────
   onGlobalError: (callback: (event: GlobalErrorEvent) => void) => {

@@ -32,7 +32,7 @@ type LaneCommit = CommitEntry & {
 };
 
 /** One edge piece confined to the gap between two adjacent rows. */
-export type GapSegment = {
+type GapSegment = {
   fromLane: number;
   toLane: number;
   /** Lane whose colour the segment takes (the rail the edge travels on). */
@@ -203,8 +203,7 @@ type Props = {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 /**
- * SVG lane-based commit graph. Preserves the layout, colors, and interaction
- * model from the old Svelte version.
+ * SVG lane-based commit graph. Rows are virtualized, so only visible commits are in the DOM.
  */
 export function CommitGraph({
   commits,

@@ -189,7 +189,7 @@ describe('AGENT_TEST', () => {
     const handler = getHandler(configDb);
     const result = await handler({ name: 'Ghost Agent', command: 'sproutgit-definitely-not-a-real-acp-agent-xyz', args: [], acp: true });
     expect(result.ok).toBe(false);
-    expect(result.error).toContain('Could not find');
+    expect(result.error).toContain('Couldn\'t find');
   });
 
   it('performs a real ACP initialize handshake for an ad-hoc acp-flagged agent and reports its capabilities', async () => {

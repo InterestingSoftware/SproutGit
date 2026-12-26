@@ -1,7 +1,6 @@
 {
     "recommendations": [
         "oxc.oxc-vscode",
-        "ms-playwright.playwright",
         "github.vscode-github-actions",
         "astro-build.astro-vscode"
     ]

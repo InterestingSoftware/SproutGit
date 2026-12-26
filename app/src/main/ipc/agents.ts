@@ -14,7 +14,7 @@ import { execFile, spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { Readable, Writable } from 'node:stream';
 import { client, methods, ndJsonStream, PROTOCOL_VERSION, type AgentCapabilities } from '@agentclientprotocol/sdk';
-import { IPC, ACP_PRESET_TOKENS } from '@sproutgit/types';
+import { IPC, ACP_PRESET_TOKENS, commandBasename } from '@sproutgit/types';
 import type { AcpAdapterStatus, AgentRosterEntry, AgentRoster, AgentTestInput, IssueTrackerPattern, ToolTestResult } from '@sproutgit/types';
 import { openWorkspaceDb, eq, getAgentRoster, saveAgentRoster, resolveRosterAgent, type ConfigDb } from '@sproutgit/database';
 import { worktreeMetadata } from '@sproutgit/database/schema/workspace';
@@ -23,8 +23,9 @@ import { join, basename } from 'path';
 import { manager, sessionWindows } from './terminal.js';
 import { attentionTracker } from './session-attention.js';
 import { handle } from './handle.js';
+import { shellPathReady } from '../shell-path.js';
 import { resolveCommandPath, truncate, okResult, errResult } from './tool-test-helpers.js';
-import { installAcpAdapter, resolveAcpAdapterBin } from './acp-adapters.js';
+import { acpBinMissingMessage, installAcpAdapter, resolveAcpAdapterBin } from './acp-adapters.js';
 import { workspaceDbPath } from './workspace.js';
 
 function getWorkspaceDb(workspacePath: string) {
@@ -129,21 +130,8 @@ const ACP_PRESETS: readonly AcpPreset[] = [
   },
 ];
 
-/**
- * `command` is always just the binary (args live separately in
- * `AgentRosterEntry.args`), so this takes the path's basename directly
- * rather than running it through splitCommand()'s general tokenizer — which
- * would incorrectly split an unquoted absolute path containing spaces
- * (common on Windows) at the first space instead of treating it as one
- * atomic value.
- */
-function commandToken(command: string): string {
-  const trimmed = command.trim().replace(/^["']|["']$/g, '');
-  return trimmed.split(/[\\/]/).pop()?.toLowerCase() ?? '';
-}
-
 function findAcpPreset(command: string): AcpPreset | undefined {
-  const token = commandToken(command);
+  const token = commandBasename(command);
   return ACP_PRESETS.find(p => p.match(token));
 }
 
@@ -154,7 +142,7 @@ function isKnownAcpAdapterPackage(npmPackage: string): boolean {
 
 /** Whether `command` resolves to Claude Code's own CLI — the only one known to support `-p`/`--print` non-interactive mode. */
 function commandIsClaudeCli(command: string): boolean {
-  const token = commandToken(command);
+  const token = commandBasename(command);
   return token === 'claude' || token === 'claude-code';
 }
 
@@ -362,11 +350,13 @@ export function registerAgentHandlers(configDb: ConfigDb, userDataPath: string):
     const roster = getAgentRoster(configDb);
     const agent = resolveRosterAgent(roster, args.agentId);
     if (!agent.command.trim()) {
-      throw new Error('No agent command configured. Set one in Settings → AI Agents.');
+      throw new Error('No agent command configured. Set one in Settings → AI.');
     }
 
     const baseEnv = await buildAgentEnv({ workspacePath: args.workspacePath, worktreePath: args.worktreePath, agentId: agent.id });
     const env = { ...baseEnv, ...agent.env };
+
+    await shellPathReady();
 
     // The agent binary is spawned directly (not through a shell). On POSIX,
     // a missing/bad command still surfaces as a normal async PTY exit. On
@@ -385,7 +375,7 @@ export function registerAgentHandlers(configDb: ConfigDb, userDataPath: string):
         env,
         label: agent.name || 'AI Agent',
         agentId: agent.id,
-        agentName: agent.name || commandToken(agent.command),
+        agentName: agent.name || commandBasename(agent.command),
       });
     } catch (spawnErr) {
       const message = spawnErr instanceof Error ? spawnErr.message : String(spawnErr);
@@ -427,10 +417,7 @@ export function registerAgentHandlers(configDb: ConfigDb, userDataPath: string):
         ? await resolveAcpAdapterBin(userDataPath, acpSpec)
         : await resolveCommandPath(acpSpec.bin);
       if (!resolvedBin) {
-        const hint = acpSpec.npmPackage
-          ? ` Install it from Settings → AI Agents, or run: npm install -g ${acpSpec.npmPackage}`
-          : '';
-        return errResult(acpSpec.bin, `Could not find "${acpSpec.bin}" (${acpSpec.label}'s ACP mode) on PATH.${hint}`);
+        return errResult(acpSpec.bin, acpBinMissingMessage(acpSpec));
       }
       return runAcpHandshakeTest(acpSpec, resolvedBin, input.env ?? {});
     }

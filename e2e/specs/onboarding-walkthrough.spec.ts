@@ -50,6 +50,27 @@ async function expectTourDismissalPersisted(): Promise<void> {
   });
 }
 
+/**
+ * driver.js focuses the primary button on every step, so its focused style is
+ * what users normally see. Polls because the background has a CSS transition.
+ */
+async function expectFocusedPrimaryButton(selector: string): Promise<void> {
+  await browser.waitUntil(
+    () =>
+      browser.execute((sel: string) => {
+        const button = document.querySelector<HTMLElement>(sel);
+        if (!button || document.activeElement !== button) return false;
+        const probe = document.createElement('div');
+        probe.style.backgroundColor = 'var(--sg-primary)';
+        document.body.append(probe);
+        const primary = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return getComputedStyle(button).backgroundColor === primary;
+      }, selector),
+    { timeout: 5000, timeoutMsg: `expected ${selector} to be focused with the primary background` }
+  );
+}
+
 /** Bootstrap a fresh git repo with one commit and return its path. */
 function createFreshRepo(name: string): string {
   const dir = mkdtempSync(join(tmpdir(), `sg-onboarding-${name}-`));
@@ -91,6 +112,7 @@ describe('onboarding walkthrough', () => {
     await $('[data-testid="btn-replay-tour"]').click();
 
     await expect($('.driver-popover-title')).toHaveText('Start with a workspace');
+    await expectFocusedPrimaryButton('.driver-popover-next-btn');
     await $('.driver-popover-next-btn').click();
 
     await expect($('.driver-popover-title')).toHaveText('Come back anytime');
@@ -98,6 +120,7 @@ describe('onboarding walkthrough', () => {
 
     await expect($('.driver-popover-title')).toHaveText('Then: worktrees + agents');
     await expect($('.driver-popover-done-btn')).toBeDisplayed();
+    await expectFocusedPrimaryButton('.driver-popover-done-btn');
     await $('.driver-popover-done-btn').click();
 
     await expect($('.driver-popover')).not.toBeExisting();

@@ -33,8 +33,8 @@ custom command.
 - **AI Agent** — the coding agent SproutGit launches for you. See
   [Setting up a coding agent](/docs/guides/coding-agents/) for presets,
   custom commands, and Terminal vs. Integrated mode.
-- **AI Commit Messages** — a separate command (same preset list) run
-  against your staged diff and recent commits to draft a commit message.
+- **AI Commit Messages** — which of your agents drafts commit messages from
+  your staged diff and recent commits, or a command of your own.
 
 ## MCP Server
 

@@ -16,7 +16,7 @@ import { registerAgentHandlers } from './ipc/agents.js';
 import { registerNotificationHandlers } from './ipc/notifications.js';
 import { registerChatHandlers } from './ipc/chat.js';
 import { registerCommitMessageGeneratorHandlers } from './ipc/commit-message-generator.js';
-import { registerAiProviderHandlers } from './ipc/ai-providers.js';
+import { removeLegacyAiProviderData } from './legacy-ai-provider-cleanup.js';
 import { registerProjectIdeaGeneratorHandlers } from './ipc/project-idea-generator.js';
 import { registerToolTestHandlers } from './ipc/tool-test.js';
 import { registerWatchHandlers } from './ipc/watcher.js';
@@ -27,6 +27,7 @@ import { registerProviderHandlers } from './ipc/providers.js';
 import { registerMcpHandlers } from './ipc/mcp.js';
 import { registerSessionAttentionHandlers } from './ipc/session-attention.js';
 import { registerGlobalErrorHandlers } from './global-error-handlers.js';
+import { initShellPath } from './shell-path.js';
 import { stopAllMcpServers } from './mcp-bridge.js';
 import { openConfigDb } from '@sproutgit/database';
 import { IPC } from '@sproutgit/types';
@@ -49,6 +50,10 @@ app.setName('SproutGit');
 const isE2EMode =
   process.env['SPROUTGIT_E2E'] === '1' || process.argv.includes('--sproutgit-e2e');
 const e2eDataPath = isE2EMode ? join(tmpdir(), `sg-e2e-data-${process.pid}`) : null;
+
+// Before anything spawns a user-installed CLI. Only a packaged app is opened
+// without the user's shell environment; dev and e2e runs inherit it already.
+initShellPath({ useShell: app.isPackaged && !isE2EMode });
 
 // In e2e mode, redirect electron-log to a predictable path so the WDIO runner
 // can read and surface it on test failures. This must happen before any log call.
@@ -267,6 +272,7 @@ app.whenReady().then(() => {
   if (isE2EMode) log.info('[e2e] opening config db at', dbPath);
   configDb = openConfigDb(dbPath);
   if (isE2EMode) log.info('[e2e] config db opened');
+  removeLegacyAiProviderData(configDb, userDataPath);
 
   // app.dock is only available after ready. In dev, Electron runs as its own
   // binary so we override the icon; in production it's embedded in the bundle
@@ -312,13 +318,11 @@ app.whenReady().then(() => {
   if (isE2EMode) log.info('[e2e] notification handlers ok');
   registerChatHandlers(configDb, userDataPath);
   if (isE2EMode) log.info('[e2e] chat handlers ok');
-  registerCommitMessageGeneratorHandlers();
+  registerCommitMessageGeneratorHandlers(configDb, userDataPath);
   if (isE2EMode) log.info('[e2e] commit message generator handlers ok');
-  registerAiProviderHandlers(configDb, userDataPath);
-  if (isE2EMode) log.info('[e2e] ai provider handlers ok');
-  registerProjectIdeaGeneratorHandlers(configDb);
+  registerProjectIdeaGeneratorHandlers(configDb, userDataPath);
   if (isE2EMode) log.info('[e2e] project idea generator handlers ok');
-  registerToolTestHandlers();
+  registerToolTestHandlers(configDb, userDataPath);
   if (isE2EMode) log.info('[e2e] tool test handlers ok');
   registerWatchHandlers();
   if (isE2EMode) log.info('[e2e] watch handlers ok');

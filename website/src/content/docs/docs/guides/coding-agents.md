@@ -55,7 +55,7 @@ neither has a built-in ACP mode:
   a full compiled Claude Code binary, not a thin wrapper)
 - Codex CLI → `@agentclientprotocol/codex-acp` (~245MB, same story)
 
-If Integrated mode needs an adapter that isn't installed, the Agent row
+If an agent's adapter isn't installed, the Agent row
 shows an **Install** button (uses `npm` on your `PATH`) or you can install
 it yourself:
 
@@ -82,7 +82,14 @@ which ones are active.
 
 ## Generating commit messages
 
-Separately from the agent above, **Settings → AI → AI Commit Messages**
-configures a command (same preset list, or your own) that SproutGit runs
-against your staged diff and recent commit history to draft a commit
-message — triggered by the "magic" button next to the commit message field.
+The "magic" button next to the commit message field sends your staged diff
+and recent commit subjects to an agent, which drafts the message. By default
+that's your default agent. To use another one, open **Settings → AI → AI
+Commit Messages**.
+
+The agent runs over ACP, like the Chat tab, whichever mode it's set to. So it
+has to be one that speaks ACP, and Claude Code and Codex CLI need the adapter
+described above. **New from idea** on the home screen works the same way.
+
+Prefer your own tool? Choose **Custom command**: SproutGit writes the staged
+diff to its stdin and uses what it prints as the message.

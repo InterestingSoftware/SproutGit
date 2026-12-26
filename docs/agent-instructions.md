@@ -51,11 +51,13 @@ packages/
   types/                ← @sproutgit/types — shared types + ALL IPC channel constants
   ui/                   ← @sproutgit/ui — shared React components
   providers/github/     ← @sproutgit/provider-github — GitHub OAuth + repo listing
+  fs-watch/             ← @sproutgit/fs-watch — cross-platform recursive file watching
+  paths/                ← @sproutgit/paths — path comparison helpers (symlinks, containment)
+  mcp-client-config/    ← @sproutgit/mcp-client-config — writes MCP config for agent CLIs
   mcp-server/           ← @sproutgit/mcp-server — MCP server exposing worktree tools to external agents, see website/src/content/docs/docs/guides/mcp-server.md
   ts-config/            ← shared tsconfig
 e2e/                    ← WebdriverIO end-to-end tests
 website/                ← Astro marketing site
-old/                    ← Legacy Tauri/SvelteKit source (do NOT modify)
 ```
 
 ---
@@ -82,7 +84,8 @@ old/                    ← Legacy Tauri/SvelteKit source (do NOT modify)
   - `watcher.ts` — chokidar filesystem watcher → push events to renderer
   - `update.ts` — electron-updater auto-update
   - `agents.ts` — coding agent roster CRUD + launching an agent as a PTY session in a worktree
-  - `commit-message-generator.ts` — runs the configured command against the staged diff to draft a commit message
+  - `commit-message-generator.ts` — drafts a commit message from the staged diff, using a roster agent over ACP or the user's own command
+  - `acp-agent.ts` — runs an agent over the Agent Client Protocol; every AI feature reaches a model this way (`runAgentPrompt()` for a single question, `spawnAcpAgent()` for chat). Don't call a provider API or an agent's own print mode
 
 ---
 
@@ -140,9 +143,8 @@ Exposes `window.api` (and types `Window.Api`) via `contextBridge`.
 ### Styling
 
 - **Tailwind CSS v4** — utility classes only (no config file, uses CSS variables)
-- CSS variables for brand/semantic colours defined in `app/src/renderer/tailwind.css`
+- CSS variables for brand/semantic colours defined in `packages/ui/src/styles.css`
 - Custom variable prefix: `--sg-*`
-- Use `cn()` (from `clsx`/`tailwind-merge`) for conditional class names
 - **Icons:** use `lucide-react` for all renderer/UI icons. Do not introduce new icon libraries, emoji glyphs, or ad-hoc inline icon text when a Lucide icon exists.
 
 ### Workspace layout components
@@ -262,13 +264,13 @@ Each open workspace can run its own MCP HTTP server (`@sproutgit/mcp-server`, br
 ## E2E testing (`e2e/`)
 
 - **Framework:** WebdriverIO (`e2e/wdio.conf.ts`) with `@wdio/electron-service`, driving the real Electron binary via WebDriver
-- **Shared helpers:** `e2e/helpers.ts` exports plain async functions (not a Playwright-style fixture) — `gotoHash(hash)`, `goHome()`, `createTestRepo()`, `cleanupRepo()`, `closeAndCleanup()`, toast helpers — used alongside the WDIO globals `browser`/`$`/`expect`
+- **Shared helpers:** `e2e/helpers.ts` exports plain async functions — `gotoHash(hash)`, `goHome()`, `createTestRepo()`, `cleanupRepo()`, `closeAndCleanup()`, toast helpers — used alongside the WDIO globals `browser`/`$`/`expect`
 - `gotoHash(hash)` sets `window.location.hash` inside the loaded renderer and waits for TanStack Router to process the change
-- Build the app first (`pnpm --filter app build`), then run `pnpm test:e2e` (aliases `pnpm --filter @sproutgit/e2e test`)
+- Build the app first (`pnpm build --filter=@sproutgit/app`), then run `pnpm test:e2e` (aliases `pnpm --filter @sproutgit/e2e test`)
 
 ### Selectors
 
-- Prefer `data-testid` attributes for test targeting: `page.getByTestId('btn-create-worktree')`
+- Prefer `data-testid` attributes for test targeting: `$('[data-testid="btn-create-worktree"]')`
 - CSS class selectors `sg-*` are stable selectors for E2E (e.g., `.sg-worktree-btn`)
 - Add `data-testid` and `sg-*` CSS classes when adding interactive UI elements
 
@@ -394,7 +396,8 @@ Release notes are generated from PR descriptions. Always fill out [.github/PULL_
 
 ## Common pitfalls
 
-- **Don't import from `old/`** — it's the Tauri/SvelteKit source for reference only.
+- **Bundle main-process dependencies** — `app/electron.vite.config.ts` bundles everything except `electron` and `node-pty`. A dependency left external can work in dev and E2E and still crash the packaged app at launch. CI launches the packaged app on every platform (`.github/scripts/smoke-test-packaged-app.mjs`).
+- **PATH in the packaged app** — an app opened from Finder or a launcher doesn't get the user's shell PATH. `app/src/main/shell-path.ts` adds it to `process.env.PATH`; `await shellPathReady()` before spawning a user-installed CLI (`resolveCommandPath()` already does).
 - **`node:sqlite` not `better-sqlite3`** — the Electron-bundled SQLite is used; `better-sqlite3` is stubbed out with `betterSqlite3Stub` in `electron.vite.config.ts`.
 - **Hash router** — use TanStack Router's `useNavigate()` / link components; don't manipulate `window.location` directly except in non-React contexts.
 - **Menu required on macOS** — always ensure `Menu.setApplicationMenu()` is called or clipboard shortcuts (Cmd+C/V/Z/X) will not work.

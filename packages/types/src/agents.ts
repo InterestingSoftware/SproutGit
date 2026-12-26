@@ -122,3 +122,24 @@ export const ACP_PRESET_TOKENS = {
 
 /** Flattened set of every token recognized by any ACP preset above. */
 export const ACP_CAPABLE_TOKENS: readonly string[] = Object.values(ACP_PRESET_TOKENS).flat();
+
+/**
+ * Whether `command` is one of the recognized ACP-capable CLIs. `command` is
+ * always just the binary (args live separately), so this takes the path's
+ * basename directly — splitting on whitespace first would break an absolute
+ * path containing spaces (common on Windows).
+ */
+export function isAcpCapableCommand(command: string): boolean {
+  return ACP_CAPABLE_TOKENS.includes(commandBasename(command));
+}
+
+/** The lowercased basename of a command, without wrapping quotes. */
+export function commandBasename(command: string): string {
+  const trimmed = command.trim().replace(/^["']|["']$/g, '');
+  return trimmed.split(/[\\/]/).pop()?.toLowerCase() ?? '';
+}
+
+/** Whether a roster agent can be used by features that talk to agents over ACP. */
+export function agentSupportsAcp(agent: Pick<AgentRosterEntry, 'command' | 'acp'>): boolean {
+  return isAcpCapableCommand(agent.command) || (agent.acp && agent.command.trim() !== '');
+}

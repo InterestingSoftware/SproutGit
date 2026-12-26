@@ -1,5 +1,5 @@
 import type { AgentConfig, AgentRoster, AgentRosterEntry } from '@sproutgit/types';
-import { ACP_CAPABLE_TOKENS } from '@sproutgit/types';
+import { isAcpCapableCommand } from '@sproutgit/types';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { ConfigDb } from './config-db.js';
@@ -12,16 +12,6 @@ const AGENT_ROSTER_KEY = 'agentRoster';
 /** Default agent config seeded into the config DB on first read — Claude Code, Integrated mode. Kept for the legacy migration path and existing tests. */
 export function getDefaultAgentConfig(): AgentConfig {
   return { command: 'claude', args: [], mode: 'integrated' };
-}
-
-/** Mirrors app/src/main/ipc/agents.ts's commandToken() — the database layer can't import main-process code, so this is kept in sync by hand (both derive from the same ACP_CAPABLE_TOKENS list in @sproutgit/types). */
-function commandToken(command: string): string {
-  const trimmed = command.trim().replace(/^["']|["']$/g, '');
-  return trimmed.split(/[\\/]/).pop()?.toLowerCase() ?? '';
-}
-
-function isRecognizedAcpCommand(command: string): boolean {
-  return ACP_CAPABLE_TOKENS.includes(commandToken(command));
 }
 
 /** Default roster seeded when neither a roster nor a legacy single-agent config exists yet: one Claude Code entry, Integrated mode. */
@@ -98,7 +88,7 @@ function rosterFromLegacyConfig(config: AgentConfig): AgentRoster {
     args: config.args,
     env: {},
     mode: config.mode,
-    acp: isRecognizedAcpCommand(config.command),
+    acp: isAcpCapableCommand(config.command),
   };
   return { agents: [entry], defaultAgentId: entry.id };
 }

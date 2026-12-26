@@ -76,15 +76,13 @@ vi.mock('@sproutgit/git/remote', () => ({
   getWorktreePushStatus: (...a: unknown[]) => getWorktreePushStatusMock(...a),
 }));
 
-const { getDiffFilesMock, getDiffContentMock, getWorkingDiffMock } = vi.hoisted(() => ({
+const { getDiffFilesMock, getDiffContentMock } = vi.hoisted(() => ({
   getDiffFilesMock: vi.fn(),
   getDiffContentMock: vi.fn(),
-  getWorkingDiffMock: vi.fn(),
 }));
 vi.mock('@sproutgit/git/diff', () => ({
   getDiffFiles: (...a: unknown[]) => getDiffFilesMock(...a),
   getDiffContent: (...a: unknown[]) => getDiffContentMock(...a),
-  getWorkingDiff: (...a: unknown[]) => getWorkingDiffMock(...a),
 }));
 
 import type { ConfigDb } from '@sproutgit/database';
@@ -171,8 +169,6 @@ describe('git IPC root guard', () => {
       .rejects.toThrow(/Refusing/);
     await expect(handlers.get(IPC.GIT_PUSH_STATUS)!({}, bareRepoPath))
       .rejects.toThrow(/Refusing/);
-    await expect(handlers.get(IPC.GIT_WORKING_DIFF)!({}, { worktreePath: bareRepoPath }))
-      .rejects.toThrow(/Refusing/);
 
     expect(stageFilesMock).not.toHaveBeenCalled();
     expect(unstageFilesMock).not.toHaveBeenCalled();
@@ -182,7 +178,6 @@ describe('git IPC root guard', () => {
     expect(pullWorktreeMock).not.toHaveBeenCalled();
     expect(pushWorktreeBranchMock).not.toHaveBeenCalled();
     expect(getWorktreePushStatusMock).not.toHaveBeenCalled();
-    expect(getWorkingDiffMock).not.toHaveBeenCalled();
   });
 
   it('does not guard git:fetch — fetch is safe to run against a bare repo', async () => {
