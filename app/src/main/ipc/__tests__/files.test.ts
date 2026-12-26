@@ -58,9 +58,11 @@ describe('file:listTree', () => {
     root = tempWorktree('sg-files-tree-');
   });
 
+  // Deleting the 20,000-file tree below takes longer than the default 10s on
+  // GitHub's Intel Mac runners.
   afterEach(() => {
     rmSync(root, { recursive: true, force: true });
-  });
+  }, 60_000);
 
   function findNode(nodes: FileTreeNode[], relativePath: string): FileTreeNode | undefined {
     for (const n of nodes) {
@@ -206,7 +208,7 @@ describe('file:listTree', () => {
 
     expect(tree.length).toBeLessThanOrEqual(20_000);
     expect(tree.length).toBeGreaterThan(0);
-  }, 30_000);
+  }, 60_000);
 });
 
 // ── file:read / file:write ───────────────────────────────────────────────────
