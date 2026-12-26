@@ -17,6 +17,7 @@ import { useEffect, useRef, useState } from "react";
 import { isAcpCapableCommand } from "@sproutgit/types";
 import type {
   AcpAdapterStatus,
+  AcpAdapterUpdateCheck,
   AgentInvocationMode,
   AgentRoster,
   AgentRosterEntry,
@@ -61,6 +62,13 @@ function summaryLabel(agent: AgentRosterEntry): string {
   const argsText = agent.args.length > 0 ? ` ${agent.args.join(" ")}` : "";
   const modeText = agent.mode === "integrated" ? "Integrated" : "Terminal";
   return `${agent.command}${argsText} · ${modeText}`;
+}
+
+/** Describes a check that found nothing to update. */
+function updateCheckLabel(check: AcpAdapterUpdateCheck): string {
+  if (!check.latestVersion) return "Couldn't check npm for updates.";
+  if (!check.installedVersion) return `Couldn't read its version. The latest is ${check.latestVersion}.`;
+  return "Up to date.";
 }
 
 function newAgentId(): string {
@@ -139,6 +147,8 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<ToolTestResult | null>(null);
   const [adapterStatus, setAdapterStatus] = useState<AcpAdapterStatus | null>(null);
+  const [updateCheck, setUpdateCheck] = useState<AcpAdapterUpdateCheck | null>(null);
+  const [checking, setChecking] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [installMessage, setInstallMessage] = useState("");
   const installingPackageRef = useRef<string | null>(null);
@@ -149,12 +159,20 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
   const isRecognizedPreset = isAcpCapableCommand(draftCommand);
 
   // Chat, "New from idea" and commit messages all need the adapter, whichever
-  // mode the agent is in, so offer the install without making the user open
-  // the editor to find it.
-  const showAdapterRow = adapterStatus && (editing || !adapterStatus.installed);
+  // mode the agent is in, so offer an install or update without making the
+  // user open the editor to find it.
+  const needsInstall = adapterStatus !== null && (!adapterStatus.installed || updateCheck?.updateAvailable === true);
+  const showAdapterRow = adapterStatus && (editing || needsInstall);
 
-  function refreshAdapterStatus() {
+  /** The npm check is separate because it needs the network, and the row shouldn't wait for it. */
+  function refreshAdapterStatus(force = false) {
     void api.getAcpAdapterStatus(agent.id).then(setAdapterStatus).catch(() => setAdapterStatus(null));
+    setChecking(true);
+    void api
+      .checkAcpAdapterUpdate(agent.id, force)
+      .then(setUpdateCheck)
+      .catch(() => setUpdateCheck(null))
+      .finally(() => setChecking(false));
   }
 
   useEffect(() => {
@@ -332,42 +350,49 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
       )}
 
       {showAdapterRow && (
-        <div className="mt-2 space-y-1" data-testid={`${testId}-acp-adapter-row`}>
-          <div className="flex items-center gap-2 text-[11px]">
-            {adapterStatus.installed ? (
-              <span className="flex items-center gap-1 text-(--sg-primary)">
-                <CheckCircle2 size={12} /> {adapterStatus.label} ACP adapter installed
-              </span>
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]" data-testid={`${testId}-acp-adapter-row`}>
+          {!adapterStatus.installed ? (
+            <span className="text-(--sg-text-faint)">
+              Chat and AI features need a separate {adapterStatus.label} adapter (~{adapterStatus.approxSizeMb}MB) — not installed.
+            </span>
+          ) : updateCheck?.updateAvailable ? (
+            <span className="text-(--sg-text-dim)" data-testid={`${testId}-acp-adapter-update`}>
+              {adapterStatus.label} adapter {updateCheck.latestVersion} is available. You have {updateCheck.installedVersion}.
+            </span>
+          ) : (
+            <span className="flex items-center gap-1 text-(--sg-primary)">
+              <CheckCircle2 size={12} /> {adapterStatus.label} ACP adapter{" "}
+              {adapterStatus.installedVersion ? `${adapterStatus.installedVersion} ` : ""}installed
+            </span>
+          )}
+          {needsInstall &&
+            (adapterStatus.npmAvailable ? (
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 rounded border border-(--sg-border) px-2 py-0.5 text-[11px] text-(--sg-text-dim) disabled:opacity-50 cursor-pointer bg-transparent"
+                onClick={installAdapter}
+                disabled={installing}
+                data-testid={`${testId}-btn-install-acp-adapter`}
+              >
+                {installing ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />}
+                {installing ? installMessage || "Installing…" : adapterStatus.installed ? "Update" : "Install"}
+              </button>
             ) : (
-              <>
-                <span className="text-(--sg-text-faint)">
-                  Chat and AI features need a separate {adapterStatus.label} adapter (~{adapterStatus.approxSizeMb}MB) — not installed.
-                </span>
-                {adapterStatus.npmAvailable ? (
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 rounded border border-(--sg-border) px-2 py-0.5 text-[11px] text-(--sg-text-dim) disabled:opacity-50 cursor-pointer bg-transparent"
-                    onClick={installAdapter}
-                    disabled={installing}
-                    data-testid={`${testId}-btn-install-acp-adapter`}
-                  >
-                    {installing ? <Loader2 size={11} className="animate-spin" /> : <Download size={11} />}
-                    {installing ? installMessage || "Installing…" : "Install"}
-                  </button>
-                ) : (
-                  <span className="text-(--sg-danger)">npm not found on PATH — can't install automatically.</span>
-                )}
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1 rounded border border-(--sg-border) px-1.5 py-0.5 text-[11px] text-(--sg-text-dim) cursor-pointer bg-transparent"
-                  onClick={refreshAdapterStatus}
-                  title="Re-check (e.g. after installing manually)"
-                >
-                  <RefreshCw size={11} />
-                </button>
-              </>
-            )}
-          </div>
+              <span className="text-(--sg-danger)">npm not found on PATH — can't install automatically.</span>
+            ))}
+          {adapterStatus.installed && updateCheck && !updateCheck.updateAvailable && (
+            <span className="text-(--sg-text-faint)">{updateCheckLabel(updateCheck)}</span>
+          )}
+          <button
+            type="button"
+            className="inline-flex items-center gap-1 rounded border border-(--sg-border) px-1.5 py-0.5 text-[11px] text-(--sg-text-dim) disabled:opacity-50 cursor-pointer bg-transparent"
+            onClick={() => refreshAdapterStatus(true)}
+            disabled={checking || installing}
+            title={adapterStatus.installed ? "Check npm for updates" : "Re-check (e.g. after installing manually)"}
+            data-testid={`${testId}-btn-check-acp-adapter`}
+          >
+            <RefreshCw size={11} className={checking ? "animate-spin" : ""} />
+          </button>
         </div>
       )}
 

@@ -91,10 +91,22 @@ export type AcpAdapterStatus = {
   label: string;
   bin: string;
   installed: boolean;
+  /** Version of the copy SproutGit runs, or `null` if it isn't installed or its version can't be read. */
+  installedVersion: string | null;
   /** Rough download size, for the install button's confirmation copy. */
   approxSizeMb: number;
   /** Whether `npm` is resolvable on PATH — SproutGit's on-demand install shells out to it. */
   npmAvailable: boolean;
+};
+
+/** How an installed ACP adapter compares with the newest version on npm. */
+export type AcpAdapterUpdateCheck = {
+  npmPackage: string;
+  label: string;
+  installedVersion: string | null;
+  /** `null` if npm couldn't be reached. */
+  latestVersion: string | null;
+  updateAvailable: boolean;
 };
 
 /** Pushed to the renderer while an ACP adapter install is in progress. */

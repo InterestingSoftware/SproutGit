@@ -73,6 +73,7 @@ export const IPC = {
   AGENT_LAUNCH: 'agent:launch',
   AGENT_TEST: 'agent:test',
   AGENT_ACP_ADAPTER_STATUS: 'agent:acpAdapterStatus',
+  AGENT_ACP_ADAPTER_CHECK_UPDATE: 'agent:acpAdapterCheckUpdate',
   AGENT_ACP_ADAPTER_INSTALL: 'agent:acpAdapterInstall',
   EVENT_AGENT_TERMINAL_LAUNCH: 'event:agentTerminalLaunch',
   EVENT_AGENT_ACP_ADAPTER_INSTALL: 'event:agentAcpAdapterInstall',
@@ -225,7 +226,7 @@ import type { EditorInfo, GitToolInfo, ToolTestResult } from './tools.js';
 import type { GitHubAuthStatus, DeviceCodeResponse, GitHubPollResult, GitHubEmailSuggestion, GitHubRepo, PullRequestStatus, PullRequestInfo, CheckFailureDetail, MergeMethod, MergePullRequestResult } from './github.js';
 import type { TerminalInfo } from './terminal.js';
 import type { SessionAttention } from './attention.js';
-import type { AgentRoster, AgentTestInput, AcpAdapterStatus } from './agents.js';
+import type { AgentRoster, AgentTestInput, AcpAdapterStatus, AcpAdapterUpdateCheck } from './agents.js';
 import type { ChatConfigOption } from './chat.js';
 import type { CommitMessageGeneratorSettings, CommitMessageGenerateResult } from './commit-message-generator.js';
 import type { ProjectIdeaGenerateResult } from './project-idea.js';
@@ -338,6 +339,7 @@ export type IpcMap = {
   'agent:launch': { args: [args: { workspacePath: string; worktreePath: string; agentId?: string }]; result: string };
   'agent:test':   { args: [agent: AgentTestInput];                                     result: ToolTestResult };
   'agent:acpAdapterStatus':  { args: [agentId: string];                                result: AcpAdapterStatus | null };
+  'agent:acpAdapterCheckUpdate': { args: [agentId: string, force?: boolean];             result: AcpAdapterUpdateCheck | null };
   'agent:acpAdapterInstall': { args: [npmPackage: string];                             result: void };
   // ── Chat (Integrated agent mode) ─────────────────────────────────────────
   'chat:start':             { args: [args: { worktreePath: string; initialPrompt?: string; agentId?: string }]; result: { sessionId: string; configOptions: ChatConfigOption[] } };

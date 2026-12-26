@@ -64,6 +64,7 @@ describe('AGENT_ACP_ADAPTER_STATUS', () => {
       label: 'Claude Code',
       bin: 'claude-agent-acp',
       installed: false,
+      installedVersion: null,
       approxSizeMb: 220,
       npmAvailable: false,
     });
