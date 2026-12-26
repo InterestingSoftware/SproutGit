@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
-import { Bot, User, Wrench, Send, Loader2, ShieldQuestion, SlidersHorizontal } from 'lucide-react';
-import { ModelPicker, type ModelPickerGroup } from '@sproutgit/ui';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Bot, Square } from 'lucide-react';
 import { api } from '../api.js';
-import type { ChatConfigOption, ChatMessage, ChatPermissionRequest, ChatStreamEvent, ChatToolUse } from '@sproutgit/types';
+import type { ChatConfigOption, ChatPermissionRequest, ChatStreamEvent } from '@sproutgit/types';
+import { ChatSettings } from './chat/ChatSettings.js';
+import { ChatText } from './chat/ChatText.js';
+import { ToolDetails, ToolSteps } from './chat/ToolSteps.js';
+import { applyTranscriptEvent, endTurn, formatElapsed, withKnownDetails, type TranscriptItem } from './chat/transcript.js';
 
 type Props = {
   worktreePath: string;
@@ -10,39 +13,73 @@ type Props = {
   autoPrompt?: string;
 };
 
+/** Distance from the bottom, in px, within which new content keeps the transcript scrolled to the end. */
+const STICK_TO_BOTTOM_PX = 40;
+
 /**
  * Integrated AI agent chat — spawns the configured agent's Agent Client
- * Protocol (ACP) mode and renders the translated session updates as a proper
- * chat UI: streamed assistant bubbles, a prompt input at the bottom,
- * tool-use/tool-result content rendered distinctly rather than as raw
- * terminal text, and inline permission-request prompts when the agent asks
- * for authorization before running a tool.
+ * Protocol (ACP) mode and renders the translated session updates: the
+ * agent's prose, its tool calls as one-line rows that fold away once done,
+ * permission requests above the message box, and a Stop button while a turn
+ * is running.
  */
 export function ChatPanel({ worktreePath, autoPrompt }: Props) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [items, setItems] = useState<TranscriptItem[]>([]);
   const [prompt, setPrompt] = useState('');
-  const [busy, setBusy] = useState(false);
+  /** When the current turn started, or null when the agent is idle. */
+  const [busySince, setBusySince] = useState<number | null>(null);
+  const [stopping, setStopping] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pendingPermission, setPendingPermission] = useState<ChatPermissionRequest | null>(null);
+  // A queue: an agent running tools in parallel can ask about several at once.
+  const [permissions, setPermissions] = useState<ChatPermissionRequest[]>([]);
   const [configOptions, setConfigOptions] = useState<ChatConfigOption[]>([]);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const atBottomRef = useRef(true);
   const sessionIdRef = useRef<string | null>(null);
+  const busySinceRef = useRef<number | null>(null);
+  const stoppedAtRef = useRef<number | null>(null);
+  const nextIdRef = useRef(0);
+  // Bumped whenever a session still starting up is no longer wanted, so its
+  // late arrival is shut down instead of adopted.
+  const startGenerationRef = useRef(0);
+  const mountedRef = useRef(false);
+  const worktreePathRef = useRef(worktreePath);
   // Tracks the worktreePath an autoPrompt has already been sent for, so it
   // fires exactly once per worktree — not on every render where autoPrompt
   // happens to be truthy, and not again if the user switches away and back.
   const autoPromptSentForRef = useRef<string | null>(null);
 
+  const busy = busySince !== null;
+  const permission = permissions[0];
+
+  function setTurnStart(at: number | null) {
+    busySinceRef.current = at;
+    setBusySince(at);
+  }
+
   useEffect(() => {
-    // A Chat panel is scoped to one worktree — reset transcript when it changes.
-    setMessages([]);
-    sessionIdRef.current = null;
-    setError(null);
-    setPendingPermission(null);
-    setConfigOptions([]);
-    // A message could have been in flight when the user switched worktrees —
-    // without this, `busy` stays true and blocks every send (including an
-    // autoPrompt) in the worktree just switched to.
-    setBusy(false);
+    mountedRef.current = true;
+    // A Chat panel is scoped to one worktree — reset it when that changes.
+    if (worktreePathRef.current !== worktreePath) {
+      worktreePathRef.current = worktreePath;
+      startGenerationRef.current++;
+      stoppedAtRef.current = null;
+      atBottomRef.current = true;
+      setItems([]);
+      setStopping(false);
+      setError(null);
+      setPermissions([]);
+      setConfigOptions([]);
+      // A message could have been in flight when the user switched worktrees —
+      // without this, the turn stays "running" and blocks every send (including
+      // an autoPrompt) in the worktree just switched to.
+      setTurnStart(null);
+    }
+    return () => {
+      mountedRef.current = false;
+      if (sessionIdRef.current) void api.chatStop(sessionIdRef.current).catch(() => undefined);
+      sessionIdRef.current = null;
+    };
   }, [worktreePath]);
 
   useEffect(() => {
@@ -66,59 +103,69 @@ export function ChatPanel({ worktreePath, autoPrompt }: Props) {
     const offExit = api.onChatExit(({ sessionId: sid }) => {
       if (sid !== sessionIdRef.current) return;
       sessionIdRef.current = null;
-      setBusy(false);
-      setPendingPermission(null);
+      if (stoppedAtRef.current !== null) finishTurn('The agent didn’t respond to Stop, so it was closed. Your next message starts a new conversation.');
+      else if (busySinceRef.current !== null) finishTurn('The agent closed before it finished. Your next message starts a new conversation.');
       setConfigOptions([]);
     });
     return () => { offStream(); offExit(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-  }, [messages]);
+  useLayoutEffect(() => {
+    if (atBottomRef.current) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+  }, [items, error, permission]);
+
+  function newId(): string {
+    return `local-${nextIdRef.current++}`;
+  }
+
+  /** Ends the current turn, leaving `note` under it. */
+  function finishTurn(note: string | null) {
+    const now = Date.now();
+    const stoppedAt = stoppedAtRef.current ?? undefined;
+    const id = newId();
+    setItems(prev => {
+      const ended = endTurn(prev, now, stoppedAt);
+      return note ? [...ended, { type: 'note', id, text: note }] : ended;
+    });
+    stoppedAtRef.current = null;
+    setStopping(false);
+    setTurnStart(null);
+    setPermissions([]);
+  }
+
+  function elapsed(): string {
+    return formatElapsed(Date.now() - (busySinceRef.current ?? Date.now()));
+  }
 
   function applyStreamEvent(event: ChatStreamEvent) {
     switch (event.type) {
-      case 'assistant_message_start':
-        setMessages(prev => [...prev, { id: event.messageId, role: 'assistant', text: '', toolUses: [], streaming: true }]);
-        break;
-      case 'assistant_text_delta':
-        setMessages(prev => prev.map(m => m.id === event.messageId ? { ...m, text: m.text + event.text } : m));
-        break;
-      case 'tool_use':
-        setMessages(prev => prev.map(m => m.id === event.messageId ? { ...m, toolUses: [...m.toolUses, event.toolUse] } : m));
-        break;
-      case 'tool_result':
-        setMessages(prev => prev.map(m => ({
-          ...m,
-          toolUses: m.toolUses.map(t => t.id === event.toolUseId ? { ...t, result: event.result, isError: event.isError } : t),
-        })));
-        break;
-      case 'assistant_message_end':
-        setMessages(prev => prev.map(m => m.id === event.messageId ? { ...m, streaming: false } : m));
-        break;
       case 'permission_request':
-        setPendingPermission({ requestId: event.requestId, toolUse: event.toolUse, options: event.options });
+        setPermissions(prev => [...prev, { requestId: event.requestId, toolUse: event.toolUse, options: event.options }]);
         break;
       case 'config_options':
         setConfigOptions(event.options);
         break;
       case 'result':
-        setBusy(false);
+        if (event.cancelled) finishTurn(`You stopped the agent after ${elapsed()}. Send a message to carry on.`);
+        else finishTurn(event.success ? `Finished in ${elapsed()}` : null);
         if (!event.success) setError(event.summary || 'The agent reported an error.');
         break;
       case 'error':
-        setBusy(false);
+        finishTurn(null);
         setError(event.message);
         break;
+      default: {
+        const now = Date.now();
+        setItems(prev => applyTranscriptEvent(prev, event, now));
+      }
     }
   }
 
   async function respondToPermission(optionId: string) {
-    if (!pendingPermission || !sessionIdRef.current) return;
-    const { requestId } = pendingPermission;
-    setPendingPermission(null);
+    if (!permission || !sessionIdRef.current) return;
+    const { requestId } = permission;
+    setPermissions(prev => prev.filter(p => p.requestId !== requestId));
     try {
       await api.chatRespondPermission({ sessionId: sessionIdRef.current, requestId, optionId });
     } catch (err) {
@@ -128,21 +175,49 @@ export function ChatPanel({ worktreePath, autoPrompt }: Props) {
 
   async function send(overrideText?: string) {
     const trimmed = (overrideText ?? prompt).trim();
-    if (!trimmed || busy) return;
+    if (!trimmed || busySinceRef.current !== null) return;
+    const generation = startGenerationRef.current;
     setError(null);
     if (overrideText === undefined) setPrompt('');
-    setMessages(prev => [...prev, { id: `user-${prev.length}`, role: 'user', text: trimmed, toolUses: [], streaming: false }]);
-    setBusy(true);
+    const id = newId();
+    atBottomRef.current = true;
+    setItems(prev => [...prev, { type: 'user', id, text: trimmed }]);
+    setTurnStart(Date.now());
     try {
       if (!sessionIdRef.current) {
         const { sessionId, configOptions: initialConfigOptions } = await api.chatStart({ worktreePath, initialPrompt: trimmed });
+        if (generation !== startGenerationRef.current || !mountedRef.current) {
+          void api.chatStop(sessionId).catch(() => undefined);
+          return;
+        }
         sessionIdRef.current = sessionId;
         setConfigOptions(initialConfigOptions);
       } else {
         await api.chatSend({ sessionId: sessionIdRef.current, prompt: trimmed });
       }
     } catch (err) {
-      setBusy(false);
+      if (generation !== startGenerationRef.current) return;
+      finishTurn(null);
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  async function stop() {
+    if (busySinceRef.current === null || stoppedAtRef.current !== null) return;
+    if (!sessionIdRef.current) {
+      // Still starting up: there's no turn to cancel yet, so drop the session when it arrives.
+      startGenerationRef.current++;
+      finishTurn('You stopped the agent before it started.');
+      return;
+    }
+    stoppedAtRef.current = Date.now();
+    setStopping(true);
+    setPermissions([]);
+    try {
+      await api.chatCancel(sessionIdRef.current);
+    } catch (err) {
+      stoppedAtRef.current = null;
+      setStopping(false);
       setError(err instanceof Error ? err.message : String(err));
     }
   }
@@ -157,138 +232,175 @@ export function ChatPanel({ worktreePath, autoPrompt }: Props) {
     }
   }
 
-  useEffect(() => {
-    return () => {
-      if (sessionIdRef.current) void api.chatStop(sessionIdRef.current).catch(() => undefined);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [worktreePath]);
-
   return (
-    <div className="flex h-full flex-col" data-testid="chat-panel">
-      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3">
-        {messages.length === 0 && (
+    <div className="relative flex h-full flex-col" data-testid="chat-panel">
+      <div
+        ref={scrollRef}
+        onScroll={e => {
+          const el = e.currentTarget;
+          atBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_TO_BOTTOM_PX;
+        }}
+        className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-4 pt-4 pb-3"
+      >
+        {items.length === 0 && (
           <div className="flex h-full items-center justify-center text-center">
             <div className="max-w-sm space-y-2">
               <Bot size={24} className="mx-auto text-(--sg-text-faint)" />
               <p className="text-xs text-(--sg-text-dim)">
-                Chat with your configured AI agent in Integrated mode. Responses stream in as structured messages, with tool use shown distinctly.
+                Chat with your configured AI agent. It works in this worktree, and you can stop it at any time.
               </p>
             </div>
           </div>
         )}
-        {messages.map(m => (
-          <ChatBubble key={m.id} message={m} />
-        ))}
-        {pendingPermission && (
-          <PermissionRequestCard request={pendingPermission} onRespond={optionId => void respondToPermission(optionId)} />
-        )}
+        {items.map(item => <TranscriptEntry key={item.id} item={item} worktreePath={worktreePath} awaitingId={permission?.toolUse.id} />)}
+        {busySince !== null && <WorkingStatus since={busySince} label={stopping ? 'Stopping…' : permission ? 'Waiting for you' : null} />}
         {error && (
-          <div className="rounded border border-(--sg-danger)/30 bg-(--sg-danger)/8 px-3 py-2 text-xs text-(--sg-danger)" data-testid="chat-error">
+          <div className="rounded-lg border border-(--sg-danger)/30 bg-(--sg-danger)/8 px-3 py-2 text-xs whitespace-pre-wrap wrap-anywhere text-(--sg-danger)" data-testid="chat-error">
             {error}
           </div>
         )}
       </div>
 
-      <div className="shrink-0 border-t border-(--sg-border) bg-(--sg-surface) p-3">
-        {configOptions.length > 0 && (
-          <ConfigOptionsBar options={configOptions} onChange={(configId, value) => void setConfigOption(configId, value)} />
+      <div className="flex max-h-[75%] shrink-0 flex-col gap-2 px-4 pt-1 pb-3.5">
+        {permission && (
+          <PermissionRequestCard
+            key={permission.requestId}
+            request={{ ...permission, toolUse: withKnownDetails(permission.toolUse, items) }}
+            worktreePath={worktreePath}
+            onRespond={optionId => void respondToPermission(optionId)}
+          />
         )}
-        <div className="flex items-end gap-2">
+        <div className="shrink-0 rounded-xl border border-(--sg-input-border) bg-(--sg-input-bg) focus-within:border-(--sg-input-focus)">
           <textarea
             value={prompt}
             onChange={e => setPrompt(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey) {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
                 void send();
               }
             }}
             rows={2}
-            placeholder="Message the AI agent…"
-            className="min-w-0 flex-1 resize-none rounded-md border border-(--sg-input-border) bg-(--sg-input-bg) px-3 py-2 text-xs text-(--sg-text)"
+            aria-label="Message the agent"
+            placeholder={busy ? 'Write your next message…' : 'Message the agent…'}
+            className="block w-full resize-none border-none bg-transparent px-3.5 pt-2.5 pb-1 text-[13px] text-(--sg-text) outline-none"
             data-testid="input-chat-prompt"
-            disabled={busy}
           />
+          <div className="flex items-center gap-2 pr-2 pb-2 pl-1.5">
+            {configOptions.length > 0
+              ? <ChatSettings options={configOptions} onChange={(configId, value) => void setConfigOption(configId, value)} />
+              : <div className="flex-1" />}
+            {busy ? (
+              <button
+                type="button"
+                className="inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-(--sg-danger) bg-transparent px-3 text-xs font-semibold text-(--sg-danger) hover:bg-(--sg-danger)/10 disabled:cursor-default disabled:opacity-60"
+                onClick={() => void stop()}
+                disabled={stopping}
+                data-testid="btn-chat-stop"
+              >
+                <Square size={10} fill="currentColor" />
+                {stopping ? 'Stopping…' : 'Stop'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="min-h-8 shrink-0 cursor-pointer rounded-lg border-none bg-(--sg-primary) px-3.5 text-xs font-semibold text-white hover:bg-(--sg-primary-hover) disabled:cursor-default disabled:opacity-50"
+                onClick={() => void send()}
+                disabled={!prompt.trim()}
+                data-testid="btn-chat-send"
+              >
+                Send
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TranscriptEntry({ item, worktreePath, awaitingId }: { item: TranscriptItem; worktreePath: string; awaitingId: string | undefined }) {
+  if (item.type === 'user') return <UserMessage text={item.text} />;
+  if (item.type === 'note') return <div className="text-xs text-(--sg-text-dim)" data-testid="chat-note">{item.text}</div>;
+  return (
+    <div className="space-y-3" data-testid="chat-message" data-role="assistant">
+      {item.parts.map((part, i) => part.type === 'text'
+        ? <ChatText key={i} text={part.text} />
+        : <ToolSteps key={i} steps={part.steps} live={item.streaming && i === item.parts.length - 1} worktreePath={worktreePath} awaitingId={awaitingId} />)}
+    </div>
+  );
+}
+
+/** Prompts past this size start shortened, so a long one doesn't fill the panel. */
+function isLongMessage(text: string): boolean {
+  return text.length > 280 || text.split('\n').length > 4;
+}
+
+function UserMessage({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const long = isLongMessage(text);
+  return (
+    <div className="flex justify-end" data-testid="chat-message" data-role="user">
+      <div className="max-w-[82%] rounded-xl bg-(--sg-surface-raised) px-3.5 py-2 text-[13px] leading-relaxed text-(--sg-text)">
+        <div className={`whitespace-pre-wrap wrap-anywhere ${long && !expanded ? 'line-clamp-3' : ''}`}>{text}</div>
+        {long && (
           <button
             type="button"
-            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-(--sg-primary) px-3 py-2 text-xs font-medium text-white hover:bg-(--sg-primary-hover) disabled:opacity-50 cursor-pointer border-none"
-            onClick={() => void send()}
-            disabled={busy || !prompt.trim()}
-            data-testid="btn-chat-send"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(e => !e)}
+            className="mt-1 cursor-pointer border-none bg-transparent p-0 text-xs font-semibold text-(--sg-text-dim) hover:text-(--sg-text)"
           >
-            {busy ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
-            {busy ? 'Working…' : 'Send'}
+            {expanded ? 'Show less' : 'Show full message'}
           </button>
-        </div>
+        )}
       </div>
     </div>
   );
 }
 
-function ChatBubble({ message }: { message: ChatMessage }) {
-  const isUser = message.role === 'user';
+function WorkingStatus({ since, label }: { since: number; label: string | null }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
   return (
-    <div className={`flex ${isUser ? 'justify-end' : 'justify-start'}`} data-testid="chat-message" data-role={message.role}>
-      <div className={`max-w-[85%] rounded-lg px-3 py-2 text-xs ${isUser ? 'bg-(--sg-primary) text-white' : 'bg-(--sg-surface-raised) text-(--sg-text)'}`}>
-        <div className="mb-1 flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide opacity-70">
-          {isUser ? <User size={10} /> : <Bot size={10} />}
-          {isUser ? 'You' : 'Agent'}
-          {message.streaming && <Loader2 size={10} className="animate-spin" />}
-        </div>
-        {message.text && <p className="whitespace-pre-wrap">{message.text}</p>}
-        {message.toolUses.map(t => (
-          <ToolUseBlock key={t.id} toolUse={t} />
-        ))}
-      </div>
+    <div className="flex items-center gap-2 text-xs text-(--sg-text-dim)" data-testid="chat-status">
+      {!label && <span aria-hidden className="size-[7px] animate-pulse rounded-full bg-(--sg-primary) motion-reduce:animate-none" />}
+      {label ?? `Working for ${formatElapsed(now - since)}`}
     </div>
   );
 }
 
-function ToolUseBlock({ toolUse }: { toolUse: ChatToolUse }) {
-  return (
-    <div className="mt-2 rounded border border-(--sg-border) bg-(--sg-bg) px-2 py-1.5" data-testid="chat-tool-use">
-      <div className="flex items-center gap-1.5 text-[10px] font-semibold text-(--sg-text-dim)">
-        <Wrench size={10} /> {toolUse.name}
-      </div>
-      <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all font-mono text-[10px] text-(--sg-text-faint)">
-        {JSON.stringify(toolUse.input, null, 2)}
-      </pre>
-      {toolUse.result !== undefined && (
-        <div className={`mt-1 rounded px-1.5 py-1 font-mono text-[10px] ${toolUse.isError ? 'bg-(--sg-danger)/10 text-(--sg-danger)' : 'bg-(--sg-primary)/8 text-(--sg-text-dim)'}`}>
-          {toolUse.result.length > 500 ? `${toolUse.result.slice(0, 500)}…` : toolUse.result}
-        </div>
-      )}
-    </div>
-  );
+function permissionQuestion({ toolUse }: ChatPermissionRequest): string {
+  if (toolUse.command !== undefined) return 'Run this command?';
+  if (toolUse.diffs) return toolUse.diffs.length === 1 ? 'Make this change?' : 'Make these changes?';
+  return 'Allow this?';
 }
 
-/** Buttons matching an option's `PermissionOptionKind` — allow options lean on the primary accent, reject options on danger. */
-function permissionOptionClasses(kind: ChatPermissionRequest['options'][number]['kind']): string {
-  if (kind === 'allow_once' || kind === 'allow_always') {
-    return 'border-none bg-(--sg-primary) text-white hover:bg-(--sg-primary-hover)';
-  }
-  return 'border border-(--sg-danger)/40 text-(--sg-danger) hover:bg-(--sg-danger)/10';
-}
-
-function PermissionRequestCard({ request, onRespond }: { request: ChatPermissionRequest; onRespond: (optionId: string) => void }) {
+function PermissionRequestCard({ request, worktreePath, onRespond }: {
+  request: ChatPermissionRequest;
+  worktreePath: string;
+  onRespond: (optionId: string) => void;
+}) {
+  const firstAllow = request.options.find(o => o.kind === 'allow_once') ?? request.options.find(o => o.kind === 'allow_always');
   return (
-    <div className="rounded-lg border border-(--sg-border) bg-(--sg-surface-raised) px-3 py-2.5" data-testid="chat-permission-request">
-      <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-(--sg-text-dim)">
-        <ShieldQuestion size={12} /> Permission requested
+    <div className="flex min-h-0 flex-col gap-2.5 rounded-xl border border-(--sg-warning) bg-(--sg-surface) px-3.5 py-3" data-testid="chat-permission-request">
+      <div className="shrink-0 text-[13px] font-semibold text-(--sg-text)">{permissionQuestion(request)}</div>
+      {request.toolUse.command === undefined && <div className="shrink-0 text-xs wrap-anywhere text-(--sg-text)">{request.toolUse.title}</div>}
+      <div className="min-h-0 overflow-y-auto rounded-md">
+        <ToolDetails toolUse={request.toolUse} worktreePath={worktreePath} />
       </div>
-      <p className="mt-1 text-xs text-(--sg-text)">
-        The agent wants to run <span className="font-medium">{request.toolUse.name}</span>.
-      </p>
-      <pre className="mt-1.5 overflow-x-auto whitespace-pre-wrap break-all rounded border border-(--sg-border) bg-(--sg-bg) px-2 py-1.5 font-mono text-[10px] text-(--sg-text-faint)">
-        {JSON.stringify(request.toolUse.input, null, 2)}
-      </pre>
-      <div className="mt-2 flex flex-wrap gap-1.5">
+      <div className="flex shrink-0 flex-wrap gap-2">
         {request.options.map(option => (
           <button
             key={option.id}
             type="button"
-            className={`cursor-pointer rounded-md px-2.5 py-1 text-[11px] font-medium ${permissionOptionClasses(option.kind)}`}
+            className={`min-h-8 cursor-pointer rounded-md px-3.5 text-xs font-semibold ${
+              option === firstAllow
+                ? 'border-none bg-(--sg-primary) text-white hover:bg-(--sg-primary-hover)'
+                : `border border-(--sg-border) bg-transparent hover:bg-(--sg-surface-raised) ${option.kind.startsWith('reject') ? 'text-(--sg-danger)' : 'text-(--sg-text)'}`
+            }`}
             onClick={() => onRespond(option.id)}
             data-testid="btn-chat-permission-option"
           >
@@ -296,81 +408,6 @@ function PermissionRequestCard({ request, onRespond }: { request: ChatPermission
           </button>
         ))}
       </div>
-    </div>
-  );
-}
-
-/**
- * Groups an agent's flat `values` list into `ModelPickerGroup`s using each
- * value's own `group` label (ACP `SessionConfigSelectGroup`, flattened onto
- * `ChatConfigOptionValue.group`); ungrouped values fall into one catch-all
- * group named after the option itself.
- */
-function buildModelGroups(option: Extract<ChatConfigOption, { kind: 'select' }>): ModelPickerGroup[] {
-  const groupsByLabel = new Map<string, ModelPickerGroup>();
-  for (const v of option.values) {
-    const groupLabel = v.group ?? option.name;
-    let group = groupsByLabel.get(groupLabel);
-    if (!group) {
-      group = { groupId: groupLabel, groupLabel, models: [] };
-      groupsByLabel.set(groupLabel, group);
-    }
-    group.models.push({ id: v.id, label: v.name, ...(v.description ? { description: v.description } : {}) });
-  }
-  return [...groupsByLabel.values()];
-}
-
-/**
- * Agent-exposed session settings (ACP `session/set_config_option`) — model
- * choice is the main example (category `"model"`), rendered with the shared
- * searchable `ModelPicker` (agent-provided options only: for ACP agents the
- * agent itself owns its model list). Other select/boolean options agents can
- * expose still render as a plain dropdown/toggle.
- */
-function ConfigOptionsBar({ options, onChange }: { options: ChatConfigOption[]; onChange: (configId: string, value: string | boolean) => void }) {
-  return (
-    <div className="mb-2 flex flex-wrap items-center gap-2" data-testid="chat-config-options">
-      <SlidersHorizontal size={11} className="text-(--sg-text-faint)" />
-      {options.map(option => (
-        option.kind === 'select' && option.category === 'model' ? (
-          <label key={option.id} className="flex items-center gap-1 text-[11px] text-(--sg-text-dim)" title={option.description}>
-            {option.name}:
-            <div className="w-48" data-testid={`chat-config-select-${option.id}`}>
-              <ModelPicker
-                groups={buildModelGroups(option)}
-                value={option.currentValue}
-                onChange={value => onChange(option.id, value)}
-                className="text-[11px]"
-              />
-            </div>
-          </label>
-        ) : option.kind === 'select' ? (
-          <label key={option.id} className="flex items-center gap-1 text-[11px] text-(--sg-text-dim)" title={option.description}>
-            {option.name}:
-            <select
-              value={option.currentValue}
-              onChange={e => onChange(option.id, e.target.value)}
-              className="rounded border border-(--sg-input-border) bg-(--sg-input-bg) px-1.5 py-0.5 text-[11px] text-(--sg-text)"
-              data-testid={`chat-config-select-${option.id}`}
-            >
-              {option.values.map(v => (
-                <option key={v.id} value={v.id}>{v.name}</option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <button
-            key={option.id}
-            type="button"
-            title={option.description}
-            className={`rounded border px-2 py-0.5 text-[11px] cursor-pointer ${option.currentValue ? 'border-(--sg-primary) text-(--sg-primary)' : 'border-(--sg-border) text-(--sg-text-dim)'}`}
-            onClick={() => onChange(option.id, !option.currentValue)}
-            data-testid={`chat-config-toggle-${option.id}`}
-          >
-            {option.name}
-          </button>
-        )
-      ))}
     </div>
   );
 }

@@ -50,9 +50,14 @@ type ChatSession = {
   pendingPermissions: Map<string, (outcome: RequestPermissionOutcome) => void>;
   /** True while a `session/prompt` call is in flight for this session. */
   busy: boolean;
+  /** Set once the user stops the current turn; kills the agent if it doesn't stop by itself. */
+  cancelTimer: ReturnType<typeof setTimeout> | null;
   /** Latest known set of agent-exposed session settings (model choice, etc.) — see ACP's `session/set_config_option`. */
   configOptions: ChatConfigOption[];
 };
+
+/** How long an agent gets to end a turn the user stopped before its process is killed. */
+const CANCEL_GRACE_MS = 10_000;
 
 const sessions = new Map<string, ChatSession>();
 const sessionWindows = new Map<string, BrowserWindow>();
@@ -63,8 +68,15 @@ function send(win: BrowserWindow | undefined, sessionId: string, event: ChatStre
 }
 
 function resultEventFromStopReason(stopReason: StopReason): ChatStreamEvent {
+  if (stopReason === 'cancelled') return { type: 'result', success: true, summary: '', cancelled: true };
   const earlyStop = describeEarlyStop(stopReason);
   return { type: 'result', success: earlyStop === null, summary: earlyStop ?? '' };
+}
+
+/** Answers every open permission request with "cancelled", as ACP requires when a turn is cancelled. */
+function cancelPendingPermissions(session: ChatSession): void {
+  for (const resolve of session.pendingPermissions.values()) resolve({ outcome: 'cancelled' });
+  session.pendingPermissions.clear();
 }
 
 /** Builds the ACP client app for a session, forwarding session updates and permission requests to the renderer. */
@@ -81,6 +93,10 @@ function createClientApp(getSession: () => ChatSession): ClientApp {
     })
     .onRequest(methods.client.session.requestPermission, ({ params }) => new Promise<RequestPermissionResponse>(resolve => {
       const session = getSession();
+      if (session.cancelTimer) {
+        resolve({ outcome: { outcome: 'cancelled' } });
+        return;
+      }
       const requestId = randomUUID();
       session.pendingPermissions.set(requestId, outcome => resolve({ outcome }));
       attentionTracker.setAwaitingPermission(session.id, 'chat', session.worktreePath);
@@ -103,6 +119,7 @@ async function spawnAcpSession(agent: AgentRosterEntry, worktreePath: string, us
     turn: { messageId: null, messageIdSeq: { current: 0 } },
     pendingPermissions: new Map(),
     busy: false,
+    cancelTimer: null,
     configOptions: [],
   };
 
@@ -136,11 +153,18 @@ async function runTurn(session: ChatSession, prompt: string): Promise<void> {
     if (session.turn.messageId) send(win(), session.id, { type: 'assistant_message_end', messageId: session.turn.messageId });
     send(win(), session.id, resultEventFromStopReason(response.stopReason));
   } catch (err) {
-    log.error('[chat] turn failed', err);
     if (session.turn.messageId) send(win(), session.id, { type: 'assistant_message_end', messageId: session.turn.messageId });
+    // Some agents end a cancelled turn with an error instead of the "cancelled" stop reason.
+    if (session.cancelTimer) {
+      send(win(), session.id, resultEventFromStopReason('cancelled'));
+      return;
+    }
+    log.error('[chat] turn failed', err);
     send(win(), session.id, { type: 'error', message: err instanceof Error ? err.message : String(err) });
   } finally {
     session.busy = false;
+    if (session.cancelTimer) clearTimeout(session.cancelTimer);
+    session.cancelTimer = null;
     // The child process may have already exited mid-turn (attentionTracker
     // entry removed by the 'exit' handler) — don't resurrect a stale
     // awaiting-input entry for a session that's already gone.
@@ -197,11 +221,21 @@ export function registerChatHandlers(configDb: ConfigDb, userDataPath: string): 
     resolve({ outcome: 'selected', optionId: args.optionId });
   });
 
+  handle(IPC.CHAT_CANCEL, (_e, sessionId: string) => {
+    const session = sessions.get(sessionId);
+    if (!session?.busy || session.cancelTimer) return;
+    session.cancelTimer = setTimeout(() => {
+      log.warn('[chat] agent did not stop when asked; ending its process');
+      session.child.kill();
+    }, CANCEL_GRACE_MS);
+    cancelPendingPermissions(session);
+    void session.connection.agent.notify(methods.agent.session.cancel, { sessionId: session.acpSessionId }).catch(() => undefined);
+  });
+
   handle(IPC.CHAT_STOP, (_e, sessionId: string) => {
     const session = sessions.get(sessionId);
     if (session) {
-      for (const resolve of session.pendingPermissions.values()) resolve({ outcome: 'cancelled' });
-      session.pendingPermissions.clear();
+      cancelPendingPermissions(session);
       if (session.acpSessionId) void session.connection.agent.notify(methods.agent.session.cancel, { sessionId: session.acpSessionId }).catch(() => undefined);
       try { session.child.kill(); } catch { /* already exited */ }
     }

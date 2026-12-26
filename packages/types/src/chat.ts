@@ -9,25 +9,32 @@
  * `ChatStreamEvent`s below for the renderer.
  */
 
-/** One turn in the chat transcript, as rendered in the Chat tab. */
-export type ChatMessage = {
-  id: string;
-  role: 'user' | 'assistant';
-  /** Plain-text content blocks, concatenated for simple rendering. */
+/** Lines a file edit adds and removes. */
+export type ChatToolDiff = {
+  path: string;
+  /** True when the edit creates the file. */
+  created: boolean;
+  added: number;
+  removed: number;
+  /** Changed lines only, each prefixed with `+` or `-`. */
   text: string;
-  /** Distinct tool-use / tool-result blocks surfaced from the stream, if any. */
-  toolUses: ChatToolUse[];
-  /** True while this assistant message is still streaming in. */
-  streaming: boolean;
 };
 
-/** A single tool invocation (and its result, once available) surfaced mid-stream. */
+/** `stopped` is only ever set by the renderer, for a tool cut short by the user. */
+export type ChatToolStatus = 'running' | 'completed' | 'failed' | 'stopped';
+
+/** A single tool invocation surfaced mid-stream. */
 export type ChatToolUse = {
   id: string;
-  name: string;
-  input: unknown;
-  result?: string;
-  isError?: boolean;
+  title: string;
+  status: ChatToolStatus;
+  /** The shell command, when the tool runs one. */
+  command?: string;
+  /** File changes, when the tool edits files. */
+  diffs?: ChatToolDiff[];
+  /** Raw tool input, shown when there is no command or diff to show instead. */
+  input?: unknown;
+  output?: string;
 };
 
 /** Hint about the nature of a permission option (ACP `PermissionOptionKind`). */
@@ -71,10 +78,11 @@ export type ChatStreamEvent =
   | { type: 'assistant_message_start'; messageId: string }
   | { type: 'assistant_message_end'; messageId: string }
   | { type: 'tool_use'; messageId: string; toolUse: ChatToolUse }
-  | { type: 'tool_result'; messageId: string; toolUseId: string; result: string; isError: boolean }
+  /** Agents often announce a tool first and fill in its command, title or output later. */
+  | { type: 'tool_update'; messageId: string; toolUseId: string; changes: Partial<Omit<ChatToolUse, 'id'>> }
   | { type: 'permission_request'; requestId: string; toolUse: ChatToolUse; options: ChatPermissionOption[] }
   | { type: 'config_options'; options: ChatConfigOption[] }
-  | { type: 'result'; success: boolean; summary: string }
+  | { type: 'result'; success: boolean; summary: string; cancelled?: boolean }
   | { type: 'error'; message: string };
 
 /** Pushed to the renderer as the Chat session's stream is parsed. */

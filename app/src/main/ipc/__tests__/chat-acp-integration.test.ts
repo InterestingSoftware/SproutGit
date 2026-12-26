@@ -74,17 +74,17 @@ describe('chat ACP integration (real example agent process)', () => {
     expect(textOf(events)).toContain("Perfect! I've successfully updated the configuration");
 
     const toolUses = toolUseOf(events);
-    expect(toolUses.find(t => t.name === 'Reading project files')).toBeTruthy();
+    expect(toolUses.find(t => t.title === 'Reading project files')).toBeTruthy();
 
     const call1Result = events.find(
-      (e): e is Extract<ChatStreamEvent, { type: 'tool_result' }> => e.type === 'tool_result' && e.toolUseId === 'call_1',
+      (e): e is Extract<ChatStreamEvent, { type: 'tool_update' }> => e.type === 'tool_update' && e.toolUseId === 'call_1',
     );
-    expect(call1Result?.result).toContain('# My Project');
+    expect(call1Result?.changes.output).toContain('# My Project');
 
     const permissionRequests = permissionRequestsOf(events);
     expect(permissionRequests).toHaveLength(1);
     expect(permissionRequests[0]).toMatchObject({
-      toolUse: { id: 'call_2', name: 'Modifying critical configuration file' },
+      toolUse: { id: 'call_2', title: 'Modifying critical configuration file' },
       options: [
         { name: 'Allow this change', kind: 'allow_once' },
         { name: 'Skip this change', kind: 'reject_once' },

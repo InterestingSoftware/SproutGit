@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, afterEach, beforeEach, beforeAll } from 'vitest';
-import { render, screen, cleanup, waitFor } from '@testing-library/react';
+import { act, render, screen, cleanup, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ChatSessionEvent, ChatSessionExitEvent } from '@sproutgit/types';
+import type { ChatConfigOption, ChatSessionEvent, ChatSessionExitEvent, ChatStreamEvent, ChatToolUse } from '@sproutgit/types';
 
-const { chatStartMock, chatSendMock, chatStopMock, chatRespondPermissionMock, chatSetConfigOptionMock, onChatStreamMock, onChatExitMock } = vi.hoisted(() => ({
+const { chatStartMock, chatSendMock, chatCancelMock, chatStopMock, chatRespondPermissionMock, chatSetConfigOptionMock, onChatStreamMock, onChatExitMock } = vi.hoisted(() => ({
   chatStartMock: vi.fn(),
   chatSendMock: vi.fn(),
+  chatCancelMock: vi.fn(),
   chatStopMock: vi.fn(),
   chatRespondPermissionMock: vi.fn(),
   chatSetConfigOptionMock: vi.fn(),
@@ -18,36 +19,12 @@ vi.mock('../../api.js', () => ({
   api: {
     chatStart: (...args: unknown[]) => chatStartMock(...args),
     chatSend: (...args: unknown[]) => chatSendMock(...args),
+    chatCancel: (...args: unknown[]) => chatCancelMock(...args),
     chatStop: (...args: unknown[]) => chatStopMock(...args),
     chatRespondPermission: (...args: unknown[]) => chatRespondPermissionMock(...args),
     chatSetConfigOption: (...args: unknown[]) => chatSetConfigOptionMock(...args),
     onChatStream: (...args: unknown[]) => onChatStreamMock(...args),
     onChatExit: (...args: unknown[]) => onChatExitMock(...args),
-  },
-}));
-
-// `@sproutgit/ui`'s barrel also re-exports MonacoEditor, whose module-scope
-// imports (monaco-editor's clipboard contribution) crash under jsdom
-// (`document.queryCommandSupported` doesn't exist there). ModelPicker's own
-// behavior is covered by its dedicated test in packages/ui — here a minimal
-// stand-in (trigger + always-rendered option buttons) is enough to exercise
-// ChatPanel's wiring without paying that import cost.
-vi.mock('@sproutgit/ui', () => ({
-  ModelPicker: (props: {
-    groups: { groupLabel: string; models: { id: string; label: string }[] }[];
-    value?: string;
-    onChange: (id: string) => void;
-  }) => {
-    const allModels = props.groups.flatMap(g => g.models);
-    const selectedLabel = allModels.find(m => m.id === props.value)?.label ?? 'Select…';
-    return (
-      <div>
-        <button type="button" data-testid="model-picker-trigger">{selectedLabel}</button>
-        {allModels.map(m => (
-          <button key={m.id} type="button" onClick={() => props.onChange(m.id)}>{m.label}</button>
-        ))}
-      </div>
-    );
   },
 }));
 
@@ -85,6 +62,7 @@ describe('ChatPanel', () => {
     onChatStreamMock.mockReturnValue(() => undefined);
     onChatExitMock.mockReturnValue(() => undefined);
     chatStopMock.mockResolvedValue(undefined);
+    chatCancelMock.mockResolvedValue(undefined);
     chatSendMock.mockResolvedValue(undefined);
     chatRespondPermissionMock.mockResolvedValue(undefined);
   });
@@ -192,28 +170,171 @@ describe('ChatPanel', () => {
     expect(screen.queryByText('should not appear')).toBeNull();
   });
 
-  it('renders a tool_use block and attaches its tool_result once it arrives', async () => {
-    const user = userEvent.setup();
-    chatStartMock.mockResolvedValue({ sessionId: 'session-1', configOptions: [] });
+  /** Sends a first message and returns a function that pushes stream events into the open session. */
+  async function startChat(user: ReturnType<typeof userEvent.setup>, configOptions: ChatConfigOption[] = []) {
+    chatStartMock.mockResolvedValue({ sessionId: 'session-1', configOptions });
     render(<ChatPanel worktreePath="/ws/wt" />);
-
-    await user.type(screen.getByTestId('input-chat-prompt'), 'read a file');
+    await user.type(screen.getByTestId('input-chat-prompt'), 'go');
     await user.click(screen.getByTestId('btn-chat-send'));
-    await waitFor(() => expect(onChatStreamMock).toHaveBeenCalled());
-
+    await flushPromises();
     const streamCb = captureStreamCallback();
-    streamCb({ sessionId: 'session-1', event: { type: 'assistant_message_start', messageId: 'assistant-0' } });
-    streamCb({
-      sessionId: 'session-1',
-      event: { type: 'tool_use', messageId: 'assistant-0', toolUse: { id: 'tool-1', name: 'Read', input: { file_path: '/a.ts' } } },
+    return (...events: ChatStreamEvent[]) => act(() => { for (const event of events) streamCb({ sessionId: 'session-1', event }); });
+  }
+
+  const messageStart: ChatStreamEvent = { type: 'assistant_message_start', messageId: 'assistant-0' };
+  const command = (id: string, text: string, changes: Partial<ChatToolUse> = {}): ChatStreamEvent => ({
+    type: 'tool_use',
+    messageId: 'assistant-0',
+    toolUse: { id, title: text, status: 'completed', command: text, ...changes },
+  });
+
+  it('shows a command as one line and its output only once opened', async () => {
+    const user = userEvent.setup();
+    const push = await startChat(user);
+    push(
+      messageStart,
+      { type: 'tool_use', messageId: 'assistant-0', toolUse: { id: 'tool-1', title: 'Terminal', status: 'running', input: {} } },
+      { type: 'tool_update', messageId: 'assistant-0', toolUseId: 'tool-1', changes: { title: 'npm install', command: 'npm install' } },
+    );
+    const row = screen.getByTestId('chat-tool-use');
+    expect(row.textContent).toContain('npm install');
+    expect(row.getAttribute('data-status')).toBe('running');
+
+    push({ type: 'tool_update', messageId: 'assistant-0', toolUseId: 'tool-1', changes: { status: 'completed', output: 'line one\nline two' } });
+    expect(screen.queryByTestId('chat-tool-output')).toBeNull();
+
+    await user.click(within(row).getByRole('button'));
+    expect(screen.getByTestId('chat-tool-output').textContent).toBe('line one\nline two');
+  });
+
+  it('folds a run of tools into a summary once the agent moves on, keeping failures visible', async () => {
+    const user = userEvent.setup();
+    const push = await startChat(user);
+    push(messageStart, command('a', 'npm test', { status: 'failed' }), command('b', 'npm run build'));
+    expect(screen.getAllByTestId('chat-tool-use')).toHaveLength(2);
+
+    push({ type: 'assistant_text_delta', messageId: 'assistant-0', text: 'Next.' });
+    expect(screen.queryByTestId('chat-tool-use')).toBeNull();
+    const group = screen.getByTestId('chat-tool-group');
+    expect(group.textContent).toBe('Ran 2 commands1 failed');
+
+    await user.click(group);
+    expect(screen.getAllByTestId('chat-tool-use')).toHaveLength(2);
+  });
+
+  it('lists only the latest tools of a long run while the agent is working', async () => {
+    const push = await startChat(userEvent.setup());
+    push(messageStart, ...[1, 2, 3, 4, 5, 6].map(n => command(`t${n}`, `step ${n}`)));
+    expect(screen.getAllByTestId('chat-tool-use').map(el => el.textContent?.slice(0, 6))).toEqual(['step 4', 'step 5', 'step 6']);
+    expect(screen.getByTestId('chat-tool-group').textContent).toBe('Ran 3 commands');
+  });
+
+  it('Stop cancels the turn but keeps the session for the next message', async () => {
+    const user = userEvent.setup();
+    const push = await startChat(user);
+    push(messageStart, command('a', 'sleep 100', { status: 'running' }));
+
+    await user.click(screen.getByTestId('btn-chat-stop'));
+    expect(chatCancelMock).toHaveBeenCalledWith('session-1');
+    expect((screen.getByTestId('btn-chat-stop') as HTMLButtonElement).disabled).toBe(true);
+
+    push(
+      { type: 'tool_update', messageId: 'assistant-0', toolUseId: 'a', changes: { status: 'failed' } },
+      { type: 'result', success: true, summary: '', cancelled: true },
+    );
+    expect(screen.getByTestId('chat-note').textContent).toMatch(/^You stopped the agent after/);
+    expect(screen.getByTestId('chat-tool-use').getAttribute('data-status')).toBe('stopped');
+    expect(screen.queryByTestId('chat-error')).toBeNull();
+
+    await user.type(screen.getByTestId('input-chat-prompt'), 'carry on');
+    await user.click(screen.getByTestId('btn-chat-send'));
+    expect(chatSendMock).toHaveBeenCalledWith({ sessionId: 'session-1', prompt: 'carry on' });
+    expect(chatStopMock).not.toHaveBeenCalled();
+  });
+
+  it('Stop while the agent is still starting shuts the session down when it arrives', async () => {
+    const user = userEvent.setup();
+    let resolveStart: (value: unknown) => void = () => undefined;
+    chatStartMock.mockReturnValue(new Promise(resolve => { resolveStart = resolve; }));
+    render(<ChatPanel worktreePath="/ws/wt" />);
+    await user.type(screen.getByTestId('input-chat-prompt'), 'go');
+    await user.click(screen.getByTestId('btn-chat-send'));
+
+    await user.click(screen.getByTestId('btn-chat-stop'));
+    expect(screen.getByTestId('btn-chat-send')).toBeTruthy();
+    expect(chatCancelMock).not.toHaveBeenCalled();
+
+    resolveStart({ sessionId: 'session-late', configOptions: [] });
+    await waitFor(() => expect(chatStopMock).toHaveBeenCalledWith('session-late'));
+  });
+
+  it('says so when the agent had to be closed because it ignored Stop', async () => {
+    const user = userEvent.setup();
+    await startChat(user);
+    await user.click(screen.getByTestId('btn-chat-stop'));
+    act(() => captureExitCallback()({ sessionId: 'session-1', exitCode: -1 }));
+    expect(screen.getByTestId('chat-note').textContent).toContain('starts a new conversation');
+    expect(screen.getByTestId('btn-chat-send')).toBeTruthy();
+  });
+
+  it('lets the next message be typed while the agent works, without sending it', async () => {
+    const user = userEvent.setup();
+    const push = await startChat(user);
+    await user.type(screen.getByTestId('input-chat-prompt'), 'and then this{Enter}');
+    expect(chatSendMock).not.toHaveBeenCalled();
+    push({ type: 'result', success: true, summary: '' });
+    expect((screen.getByTestId('input-chat-prompt') as HTMLTextAreaElement).value).toBe('and then this');
+  });
+
+  it('asks about parallel permission requests one after the other', async () => {
+    const user = userEvent.setup();
+    const push = await startChat(user);
+    const ask = (id: string): ChatStreamEvent => ({
+      type: 'permission_request',
+      requestId: id,
+      toolUse: { id, title: id, status: 'running', command: `run ${id}` },
+      options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
     });
-    streamCb({ sessionId: 'session-1', event: { type: 'assistant_message_end', messageId: 'assistant-0' } });
+    push(ask('one'), ask('two'));
+    expect(screen.getByTestId('chat-permission-request').textContent).toContain('run one');
+    await user.click(screen.getByTestId('btn-chat-permission-option'));
+    expect(screen.getByTestId('chat-permission-request').textContent).toContain('run two');
+    await user.click(screen.getByTestId('btn-chat-permission-option'));
+    expect(chatRespondPermissionMock.mock.calls.map(([a]) => (a as { requestId: string }).requestId)).toEqual(['one', 'two']);
+  });
 
-    await waitFor(() => expect(screen.getByTestId('chat-tool-use')).toBeTruthy());
-    expect(screen.getByText('Read')).toBeTruthy();
+  it('shows what a permission request is about when the request itself only has the tool id', async () => {
+    const push = await startChat(userEvent.setup());
+    push(messageStart, command('a', 'rm -rf dist', { status: 'running' }), {
+      type: 'permission_request',
+      requestId: 'req-1',
+      toolUse: { id: 'a', title: 'a', status: 'running' },
+      options: [{ id: 'allow', name: 'Allow', kind: 'allow_once' }],
+    });
+    expect(screen.getByTestId('chat-permission-request').textContent).toContain('rm -rf dist');
+  });
 
-    streamCb({ sessionId: 'session-1', event: { type: 'tool_result', messageId: '', toolUseId: 'tool-1', result: 'file body', isError: false } });
-    await waitFor(() => expect(screen.getByText('file body')).toBeTruthy());
+  it('puts the permission mode in its own menu and shows changed settings on the model button', async () => {
+    const user = userEvent.setup();
+    const onOff = [{ id: 'off', name: 'Off' }, { id: 'on', name: 'On' }];
+    const options: ChatConfigOption[] = [
+      { id: 'model', name: 'Model', category: 'model', kind: 'select', currentValue: 'default', values: [{ id: 'default', name: 'Default (recommended)' }] },
+      { id: 'fast', name: 'Fast mode', kind: 'select', currentValue: 'off', values: onOff },
+      { id: 'mode', name: 'Mode', category: 'mode', kind: 'select', currentValue: 'auto', values: [{ id: 'auto', name: 'Auto' }, { id: 'plan', name: 'Plan' }] },
+    ];
+    chatSetConfigOptionMock.mockResolvedValue(options.map(o => (o.id === 'fast' ? { ...o, currentValue: 'on' } : o)));
+    await startChat(user, options);
+
+    await user.click(screen.getByTestId('btn-chat-model-menu'));
+    await user.click(screen.getByTestId('chat-config-toggle-fast'));
+    expect(chatSetConfigOptionMock).toHaveBeenCalledWith({ sessionId: 'session-1', configId: 'fast', value: 'on' });
+    await waitFor(() => expect(screen.getByTestId('btn-chat-model-menu').textContent).toBe('Default model · Fast mode'));
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByTestId('chat-config-menu')).toBeNull();
+    await user.click(screen.getByTestId('btn-chat-mode-menu'));
+    await user.click(screen.getByText('Plan'));
+    expect(chatSetConfigOptionMock).toHaveBeenLastCalledWith({ sessionId: 'session-1', configId: 'mode', value: 'plan' });
   });
 
   it('renders a permission request and sends the chosen option back over IPC', async () => {
@@ -231,7 +352,7 @@ describe('ChatPanel', () => {
       event: {
         type: 'permission_request',
         requestId: 'req-1',
-        toolUse: { id: 'tool-1', name: 'Delete files', input: { path: '/tmp/x' } },
+        toolUse: { id: 'tool-1', title: 'Delete files', status: 'running', input: { path: '/tmp/x' } },
         options: [
           { id: 'allow', name: 'Allow', kind: 'allow_once' },
           { id: 'reject', name: 'Reject', kind: 'reject_once' },
@@ -284,14 +405,14 @@ describe('ChatPanel', () => {
     await user.type(screen.getByTestId('input-chat-prompt'), 'hi');
     await user.click(screen.getByTestId('btn-chat-send'));
 
-    await waitFor(() => expect(screen.getByTestId('chat-config-select-model')).toBeTruthy());
-    expect(screen.getByTestId('chat-config-select-model').textContent).toContain('Opus 4.8');
+    const trigger = await screen.findByTestId('btn-chat-model-menu');
+    expect(trigger.textContent).toBe('Opus 4.8');
 
-    await user.click(screen.getByTestId('model-picker-trigger'));
+    await user.click(trigger);
     await user.click(screen.getByText('Sonnet 5'));
 
     expect(chatSetConfigOptionMock).toHaveBeenCalledWith({ sessionId: 'session-1', configId: 'model', value: 'claude-sonnet-5' });
-    await waitFor(() => expect(screen.getByTestId('chat-config-select-model').textContent).toContain('Sonnet 5'));
+    await waitFor(() => expect(trigger.textContent).toBe('Sonnet 5'));
   });
 
   it('shows the error banner when a result event reports failure', async () => {
@@ -379,7 +500,7 @@ describe('ChatPanel', () => {
     // resolves) so `busy` is stuck true when the worktree switch happens.
     await user.type(screen.getByTestId('input-chat-prompt'), 'hi');
     await user.click(screen.getByTestId('btn-chat-send'));
-    expect((screen.getByTestId('btn-chat-send') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByTestId('btn-chat-send')).toBeNull();
 
     rerender(<ChatPanel worktreePath="/ws/wt-b" />);
 
