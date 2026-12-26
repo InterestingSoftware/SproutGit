@@ -38,7 +38,7 @@ export function buildHookInput(shell: WorkspaceHookShell, script: string, keepOp
  * inside a function (`funcstack` has changed, zsh only) is held as pending, and
  * the DEBUG trap checks the function's own result before the next command.
  *
- * bash 3.2, which macOS ships, doesn't run the trap for a `( )` subshell.
+ * bash 3.2 doesn't run the trap for a `( )` subshell.
  */
 function posixScript(lines: string[]): string {
   const quoted = `'${lines.join('\n').replaceAll("'", "'\\''")}'`;
@@ -46,7 +46,10 @@ function posixScript(lines: string[]): string {
     'unset SPROUTGIT_HOOK_SCRIPT',
     // Show what is about to run, as if it had been typed.
     `printf '%s\\n' ${quoted}`,
-    '__sg_failed=0; __sg_pending=0; __sg_stack="${funcstack-}"',
+    // After a syntax error, bash 3.2 (which macOS ships) skips to the next line
+    // and carries on. The braces make the error skip this reset to 0.
+    '__sg_failed=1; __sg_stack="${funcstack-}"',
+    '{ __sg_failed=0; __sg_pending=0',
     "[ -n \"$ZSH_VERSION\" ] && trap '__sg_code=$?; if [ \"${funcstack-}\" = \"$__sg_stack\" ]; then "
       + "if [ $__sg_pending -eq 1 ] && [ $__sg_failed -eq 0 ]; then __sg_failed=$__sg_code; fi; __sg_pending=0; fi' DEBUG",
     "trap '__sg_code=$?; if [ \"${funcstack-}\" != \"$__sg_stack\" ]; then __sg_pending=1; "
@@ -54,6 +57,7 @@ function posixScript(lines: string[]): string {
     ...lines,
     // The last command's status still counts when the trap skips it (`a && b`).
     'exit $(( __sg_failed ? __sg_failed : $? ))',
+    '}',
   ].join('\n');
 }
 
