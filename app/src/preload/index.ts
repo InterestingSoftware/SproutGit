@@ -45,6 +45,7 @@ import type {
   AgentTestInput,
   AgentTerminalLaunchEvent,
   AcpAdapterStatus,
+  AcpAdapterUpdateCheck,
   AcpAdapterInstallEvent,
   CommitMessageGeneratorSettings,
   CommitMessageGenerateResult,
@@ -412,6 +413,10 @@ const api = {
 
   getAcpAdapterStatus: (agentId: string): Promise<AcpAdapterStatus | null> =>
     invoke(IPC.AGENT_ACP_ADAPTER_STATUS, agentId),
+
+  /** Compares the agent's installed adapter with npm. `force` skips the cached npm answer. */
+  checkAcpAdapterUpdate: (agentId: string, force?: boolean): Promise<AcpAdapterUpdateCheck | null> =>
+    invoke(IPC.AGENT_ACP_ADAPTER_CHECK_UPDATE, agentId, force),
 
   installAcpAdapter: (npmPackage: string): Promise<void> =>
     invoke(IPC.AGENT_ACP_ADAPTER_INSTALL, npmPackage),

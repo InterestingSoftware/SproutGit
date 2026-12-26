@@ -42,6 +42,7 @@ import { useCommitDiffState } from "../hooks/useCommitDiffState.js";
 import { useTerminalManager } from "../hooks/useTerminalManager.js";
 import { useSessionAttention } from "../hooks/useSessionAttention.js";
 import { useAgentSessionNotifications } from "../hooks/useAgentSessionNotifications.js";
+import { useAcpAdapterUpdateOffer } from "../hooks/useAcpAdapterUpdateOffer.js";
 import { useAutoUpdateListeners } from "../hooks/useAutoUpdateListeners.js";
 import { useMcpSessionDoneListener } from "../hooks/useMcpSessionDoneListener.js";
 import { useWorkspaceFileWatchers } from "../hooks/useWorkspaceFileWatchers.js";
@@ -103,6 +104,7 @@ function WorkspaceInner() {
   );
   const updateState = useAutoUpdateListeners();
   useMcpSessionDoneListener(toast);
+  useAcpAdapterUpdateOffer(toast, () => void navigate({ to: "/settings", search: { workspace: workspacePath } }));
 
   // ── File editor tabs (Zustand) ─────────────────────────────────────────
   const { editorTabsForActiveWorktree, editorActiveTabKey, activeEditorTab } =

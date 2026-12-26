@@ -72,6 +72,12 @@ npm install -g @agentclientprotocol/claude-agent-acp
 npm install -g @agentclientprotocol/codex-acp
 ```
 
+SproutGit checks npm for newer adapter versions. When there is one, it tells
+you when you open a workspace, and the Agent row shows an **Update** button.
+New models often need a newer adapter, so update if one is missing from the
+model list, then start a new chat. If you also have a global install,
+SproutGit uses whichever version is newer and leaves the global one alone.
+
 If the adapter isn't installed, saving still works — SproutGit just falls
 back to Terminal mode for that agent until the adapter shows up.
 
