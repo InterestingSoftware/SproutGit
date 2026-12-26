@@ -60,7 +60,8 @@ describe('file:listTree', () => {
 
   afterEach(() => {
     rmSync(root, { recursive: true, force: true });
-  });
+    // Removing the 20,000 files of the MAX_TREE_ENTRIES test can take over 10 s on macOS CI.
+  }, 30_000);
 
   function findNode(nodes: FileTreeNode[], relativePath: string): FileTreeNode | undefined {
     for (const n of nodes) {

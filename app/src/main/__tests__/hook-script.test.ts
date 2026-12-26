@@ -4,26 +4,27 @@ import * as pty from 'node-pty';
 import type { WorkspaceHookShell } from '@sproutgit/types';
 import { buildHookInput } from '../hook-script.js';
 
-/** Types the script into a real interactive shell, exactly as a hook run does. */
+/** Feeds the script to a real interactive shell, exactly as a hook run does. */
 function run(shell: WorkspaceHookShell, script: string): Promise<{ exitCode: number; output: string }> {
   return new Promise(resolve => {
-    const proc = pty.spawn(shell, [], { cols: 200, rows: 24 });
+    const input = buildHookInput(shell, script, false);
+    const proc = pty.spawn(shell, [], { cols: 200, rows: 24, env: { ...process.env, ...input.env } });
     let output = '';
     proc.onData(data => { output += data; });
     proc.onExit(({ exitCode }) => resolve({ exitCode, output }));
-    for (const line of buildHookInput(shell, script, false)) proc.write(line + '\r');
+    for (const line of input.lines) proc.write(line + '\r');
   });
 }
 
 const installed = (shell: string) => spawnSync(shell, ['-c', 'exit 0']).status === 0;
 
-// Typing into bash/zsh this way is only meaningful on a POSIX pty; the hook
+// Running bash/zsh this way is only meaningful on a POSIX pty; the hook
 // progress E2E spec covers PowerShell on Windows.
 describe.each(['bash', 'zsh'] as const)('buildHookInput in %s', shell => {
   it.skipIf(process.platform === 'win32' || !installed(shell)).each([
     ['every command succeeds', 'true\necho ok', 0],
     ['an earlier command fails', 'false\necho ok', 1],
-    ['an earlier command fails with its own code', '(exit 7)\nfalse\necho ok', 7],
+    ['an earlier command fails with its own code', 'sh -c "exit 7"\nfalse\necho ok', 7],
     ['the last command fails', 'echo ok\n(exit 3)', 3],
     ['a command inside a loop fails', 'for i in 1 2; do\n  [ $i = 2 ]\ndone\necho ok', 1],
     ['the script handles the failure', 'false || true\nif false; then echo no; fi\necho ok', 0],
@@ -36,6 +37,7 @@ describe.each(['bash', 'zsh'] as const)('buildHookInput in %s', shell => {
     ['the last command is a failed && list', 'false && true', 1],
     ['there is a syntax error', 'echo ok )\necho ok', 1],
     ['a long script fails near the start', `false\n${'echo "a line of a long script"\n'.repeat(300)}`, 1],
+    ['the script contains quotes', `echo "it's" 'a "test"'\nfalse\necho 'ok'`, 1],
     ['the script is only comments', "#!/usr/bin/env bash\n# don't do anything", 0],
     ['the script is empty', '', 0],
   ])('when %s', async (_name, script, expected) => {
@@ -50,6 +52,6 @@ describe.each(['bash', 'zsh'] as const)('buildHookInput in %s', shell => {
 });
 
 it('types a keep-open script as it is, so its shell never exits', () => {
-  expect(buildHookInput('bash', 'false\necho ok', true)).toEqual(['false', 'echo ok']);
-  expect(buildHookInput('powershell', 'Get-Item nope', true)).toEqual(['Get-Item nope']);
+  expect(buildHookInput('bash', 'false\necho ok', true)).toEqual({ lines: ['false', 'echo ok'], env: {} });
+  expect(buildHookInput('powershell', 'Get-Item nope', true)).toEqual({ lines: ['Get-Item nope'], env: {} });
 });

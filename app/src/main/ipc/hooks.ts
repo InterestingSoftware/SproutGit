@@ -304,6 +304,7 @@ async function runResolvedHook(hook: WorkspaceHook, args: RunHookArgs, win: Brow
   // Resolve the shell enum to a full binary path so node-pty can find it
   // even when Electron's PATH doesn't include the shell's install directory.
   const shellBin = await resolveShellToPath(hookShell);
+  const input = buildHookInput(hookShell, hook.script, hook.keepOpenOnCompletion ?? false);
 
   return new Promise<HookRunOutcome>(resolve => {
     let id: string;
@@ -311,7 +312,7 @@ async function runResolvedHook(hook: WorkspaceHook, args: RunHookArgs, win: Brow
       id = manager.spawn({
         cwd,
         shell: shellBin,
-        env,
+        env: { ...env, ...input.env },
         label: hook.name,
       });
     } catch (spawnErr) {
@@ -332,13 +333,11 @@ async function runResolvedHook(hook: WorkspaceHook, args: RunHookArgs, win: Brow
       keepOpenOnCompletion: hook.keepOpenOnCompletion ?? false,
     });
 
-    // Feed the hook script directly into the PTY's stdin line by line.
-    // This runs commands in the visible terminal as if the user typed them,
-    // avoids any temp-file execution-policy issues, and keeps everything
-    // inside the in-app terminal pane.
-    // Unless keepOpen is set, the input ends by exiting the shell, so that we
-    // receive the script's result via onExit.
-    for (const line of buildHookInput(hookShell, hook.script, hook.keepOpenOnCompletion ?? false)) {
+    // Feed the hook script to the PTY's interactive shell. This keeps everything
+    // inside the in-app terminal pane and avoids any temp-file execution-policy
+    // issues. Unless keepOpen is set, the input ends by exiting the shell, so
+    // that we receive the script's result via onExit.
+    for (const line of input.lines) {
       manager.write(id, line + '\r');
     }
 
