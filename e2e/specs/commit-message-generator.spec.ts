@@ -1,4 +1,4 @@
-import { gotoHash, createTestRepo, closeAndCleanup, monitorErrors } from '../helpers.js';
+import { fakeAcpAgentScript, gotoHash, createTestRepo, closeAndCleanup, monitorErrors } from '../helpers.js';
 import { execSync } from 'child_process';
 import { writeFileSync } from 'fs';
 import { join } from 'path';
@@ -16,22 +16,8 @@ describe('commit message generator', () => {
     await closeAndCleanup(testRepo);
   });
 
-  it('generates a commit message from the staged diff and fills the textarea', async () => {
-    const assertNoErrors = monitorErrors();
-
-    // Configure a fake generator — a Node script that ignores stdin and
-    // prints a fixed message — so the test doesn't depend on a real AI CLI
-    // being installed on the machine running e2e.
-    await browser.execute((message: string) => {
-      return (window as unknown as { api: { setSetting: (k: string, v: string) => Promise<void> } })
-        .api.setSetting('commitMessageGenerator', JSON.stringify({
-          presetId: 'custom',
-          command: 'node',
-          args: ['-e', `console.log(${JSON.stringify(message)})`],
-        }))
-        .then(() => undefined, (e: unknown) => String(e));
-    }, GENERATED_MESSAGE);
-
+  /** Opens the workspace, stages a new file, generates a message, and expects it in the commit box. */
+  async function stageAndGenerate(): Promise<void> {
     // Opening the workspace converts testRepo's `.git` into a bare root and
     // recreates this branch as a managed worktree — capture the branch now
     // so we can find that worktree's on-disk path afterwards.
@@ -68,7 +54,45 @@ describe('commit message generator', () => {
 
     // The commit message box should be filled with the generator's output.
     await expect($('.sg-commit-input')).toHaveValue(GENERATED_MESSAGE);
+  }
 
+  it('asks the default agent over ACP and fills the textarea', async () => {
+    const assertNoErrors = monitorErrors();
+
+    await browser.execute((script: string) => {
+      const { api } = window as unknown as { api: {
+        saveAgentRoster: (r: unknown) => Promise<void>;
+        setSetting: (k: string, v: string) => Promise<void>;
+      } };
+      return api.saveAgentRoster({
+        agents: [{ id: 'e2e-acp-agent', name: 'E2E ACP Agent', command: 'node', args: ['-e', script], env: {}, mode: 'terminal', acp: true }],
+        defaultAgentId: 'e2e-acp-agent',
+      })
+        .then(() => api.setSetting('commitMessageGenerator', JSON.stringify({ kind: 'agent', agentId: null })))
+        .then(() => undefined, (e: unknown) => String(e));
+    }, fakeAcpAgentScript(`<commit_message>${GENERATED_MESSAGE}</commit_message>`));
+
+    await stageAndGenerate();
+    await assertNoErrors();
+  });
+
+  it('runs a custom command and fills the textarea', async () => {
+    const assertNoErrors = monitorErrors();
+
+    // A Node script that ignores stdin and prints a fixed message, stored in
+    // the shape used before commit messages ran over ACP: existing custom
+    // commands have to keep working.
+    await browser.execute((message: string) => {
+      return (window as unknown as { api: { setSetting: (k: string, v: string) => Promise<void> } })
+        .api.setSetting('commitMessageGenerator', JSON.stringify({
+          presetId: 'custom',
+          command: 'node',
+          args: ['-e', `console.log(${JSON.stringify(message)})`],
+        }))
+        .then(() => undefined, (e: unknown) => String(e));
+    }, GENERATED_MESSAGE);
+
+    await stageAndGenerate();
     await assertNoErrors();
   });
 });

@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-const { handleMock, getStagedDiffMock, getRecentCommitSubjectsMock, execFileMock } = vi.hoisted(() => ({
+const { handleMock, getStagedDiffMock, getRecentCommitSubjectsMock, execFileMock, runAgentPromptMock } = vi.hoisted(() => ({
   handleMock: vi.fn(),
   getStagedDiffMock: vi.fn(),
   getRecentCommitSubjectsMock: vi.fn(),
   execFileMock: vi.fn(),
+  runAgentPromptMock: vi.fn(),
 }));
 
 vi.mock('electron', () => ({ ipcMain: { handle: handleMock } }));
@@ -13,27 +14,44 @@ vi.mock('@sproutgit/git', () => ({
   getStagedDiff: (...args: unknown[]) => getStagedDiffMock(...args),
   getRecentCommitSubjects: (...args: unknown[]) => getRecentCommitSubjectsMock(...args),
 }));
-vi.mock('node:child_process', () => ({ execFile: (...args: unknown[]) => execFileMock(...args) }));
+vi.mock('node:child_process', async importOriginal => ({
+  ...await importOriginal<typeof import('node:child_process')>(),
+  execFile: (...args: unknown[]) => execFileMock(...args),
+}));
+vi.mock('../terminal.js', () => ({ manager: { spawn: vi.fn() }, sessionWindows: new Map() }));
+vi.mock('../acp-agent.js', () => ({ runAgentPrompt: runAgentPromptMock }));
+vi.mock('@sproutgit/database', async importOriginal => ({
+  ...await importOriginal<typeof import('@sproutgit/database')>(),
+  getAgentRoster: () => ({
+    agents: [
+      { id: 'a', name: 'Claude Code', command: 'claude', args: [], env: {}, mode: 'integrated', acp: true },
+      { id: 'b', name: 'Gemini CLI', command: 'gemini', args: [], env: {}, mode: 'integrated', acp: true },
+      { id: 'c', name: 'Aider', command: 'aider', args: [], env: {}, mode: 'terminal', acp: false },
+    ],
+    defaultAgentId: 'a',
+  }),
+}));
 
+import type { CommitMessageGeneratorSettings } from '@sproutgit/types';
 import { registerCommitMessageGeneratorHandlers } from '../commit-message-generator.js';
 
 type Handler = (event: unknown, args: {
   workspacePath: string;
   worktreePath: string;
-  settings: { presetId: string; command: string; args: string[] };
+  settings: CommitMessageGeneratorSettings;
 }) => Promise<unknown>;
 
 function getRegisteredHandler(): Handler {
-  registerCommitMessageGeneratorHandlers();
+  registerCommitMessageGeneratorHandlers({} as never, '/userdata');
   const call = handleMock.mock.calls.find(c => c[0] === 'commitmsg:generate');
   if (!call) throw new Error('commitmsg:generate handler was not registered');
   return call[1] as Handler;
 }
 
-const baseArgs = {
+const baseArgs: Parameters<Handler>[1] = {
   workspacePath: '/ws',
   worktreePath: '/ws/.sproutgit/worktrees/main',
-  settings: { presetId: 'claude-code', command: 'claude', args: ['-p', 'write a commit message'] },
+  settings: { kind: 'command', command: 'claude', args: ['-p', 'write a commit message'] },
 };
 
 describe('commitmsg:generate', () => {
@@ -43,8 +61,8 @@ describe('commitmsg:generate', () => {
 
   it('refuses to run when no command is configured', async () => {
     const handler = getRegisteredHandler();
-    const result = await handler({}, { ...baseArgs, settings: { presetId: 'custom', command: '', args: [] } });
-    expect(result).toEqual({ error: 'No commit message generator configured. Pick a preset or enter a command in Settings.' });
+    const result = await handler({}, { ...baseArgs, settings: { kind: 'command', command: '', args: [] } });
+    expect(result).toEqual({ error: 'No commit message generator configured. Choose an agent or enter a command in Settings.' });
     expect(getStagedDiffMock).not.toHaveBeenCalled();
   });
 
@@ -92,7 +110,7 @@ describe('commitmsg:generate', () => {
     const handler = getRegisteredHandler();
     await handler({}, {
       ...baseArgs,
-      settings: { presetId: 'claude-code', command: 'claude', args: ['-p', 'style ref: $SPROUTGIT_RECENT_COMMITS'] },
+      settings: { kind: 'command', command: 'claude', args: ['-p', 'style ref: $SPROUTGIT_RECENT_COMMITS'] },
     });
 
     const [, args] = execFileMock.mock.calls[0]!;
@@ -111,7 +129,7 @@ describe('commitmsg:generate', () => {
     await handler({}, {
       ...baseArgs,
       settings: {
-        presetId: 'claude-code',
+        kind: 'command',
         command: 'claude',
         args: ['-p', 'unpaired: ${SPROUTGIT_RECENT_COMMITS and $SPROUTGIT_RECENT_COMMITS}'],
       },
@@ -121,36 +139,6 @@ describe('commitmsg:generate', () => {
     // The bare `$SPROUTGIT_RECENT_COMMITS` before the stray "}" still substitutes;
     // the malformed `${...` (missing closing brace) is left as-is.
     expect(args).toEqual(['-p', 'unpaired: ${SPROUTGIT_RECENT_COMMITS and fix: bar}']);
-  });
-
-  it('does not crash on malformed persisted settings (non-string command / non-array args)', async () => {
-    getStagedDiffMock.mockResolvedValue('some diff');
-    const handler = getRegisteredHandler();
-    const result = await handler({}, {
-      ...baseArgs,
-      // Simulates corrupted settings JSON that bypassed the renderer-side validation.
-      settings: { presetId: 'custom', command: 123 as unknown as string, args: 'not-an-array' as unknown as string[] },
-    });
-    expect(result).toEqual({ error: 'No commit message generator configured. Pick a preset or enter a command in Settings.' });
-    expect(execFileMock).not.toHaveBeenCalled();
-  });
-
-  it('filters out non-string entries from a malformed args array', async () => {
-    getStagedDiffMock.mockResolvedValue('some diff');
-    getRecentCommitSubjectsMock.mockResolvedValue([]);
-    execFileMock.mockImplementation((_cmd, _args, _opts, callback: (...cbArgs: unknown[]) => void) => {
-      callback(null, 'chore: x', '');
-      return { stdin: { write: vi.fn(), end: vi.fn(), on: vi.fn() } };
-    });
-
-    const handler = getRegisteredHandler();
-    await handler({}, {
-      ...baseArgs,
-      settings: { presetId: 'custom', command: 'claude', args: ['-p', 42, null, 'ok'] as unknown as string[] },
-    });
-
-    const [, args] = execFileMock.mock.calls[0]!;
-    expect(args).toEqual(['-p', 'ok']);
   });
 
   it('reports a timeout as a distinct error', async () => {
@@ -191,5 +179,53 @@ describe('commitmsg:generate', () => {
     const handler = getRegisteredHandler();
     const result = await handler({}, baseArgs);
     expect(result).toEqual({ error: 'Generator produced no output.' });
+  });
+
+  describe('with an agent', () => {
+    beforeEach(() => {
+      getStagedDiffMock.mockResolvedValue('diff --git a/foo b/foo\n+bar\n');
+      getRecentCommitSubjectsMock.mockResolvedValue(['fix: bar']);
+    });
+
+    const withAgent = (agentId: string | null) => ({ ...baseArgs, settings: { kind: 'agent' as const, agentId } });
+
+    it('sends the diff and recent subjects to the default agent, and returns the tagged message', async () => {
+      runAgentPromptMock.mockResolvedValue('Heads up!\n<commit_message>\nfeat: add bar\n\nWhy not.\n</commit_message>');
+      const result = await getRegisteredHandler()({}, withAgent(null));
+
+      expect(result).toEqual({ message: 'feat: add bar\n\nWhy not.' });
+      expect(execFileMock).not.toHaveBeenCalled();
+      const call = runAgentPromptMock.mock.calls[0]![0] as { agent: { id: string }; prompt: string; cwd: string };
+      expect(call.agent.id).toBe('a');
+      expect(call.cwd).toBe(baseArgs.worktreePath);
+      expect(call.prompt).toContain('+bar');
+      expect(call.prompt).toContain('fix: bar');
+    });
+
+    it('uses the chosen agent', async () => {
+      runAgentPromptMock.mockResolvedValue('<commit_message>x</commit_message>');
+      await getRegisteredHandler()({}, withAgent('b'));
+      expect(runAgentPromptMock).toHaveBeenCalledWith(expect.objectContaining({ agent: expect.objectContaining({ id: 'b' }) }));
+    });
+
+    it('uses the whole answer when the agent leaves the tags out', async () => {
+      runAgentPromptMock.mockResolvedValue('feat: add bar');
+      expect(await getRegisteredHandler()({}, withAgent(null))).toEqual({ message: 'feat: add bar' });
+    });
+
+    it('treats an empty answer as a failure', async () => {
+      runAgentPromptMock.mockResolvedValue('<commit_message></commit_message>');
+      expect(await getRegisteredHandler()({}, withAgent(null))).toEqual({ error: 'Claude Code returned an empty answer.' });
+    });
+
+    it("surfaces the agent's error", async () => {
+      runAgentPromptMock.mockRejectedValue(new Error('not logged in'));
+      expect(await getRegisteredHandler()({}, withAgent(null))).toEqual({ error: 'not logged in' });
+    });
+
+    it("explains when the agent doesn't speak ACP", async () => {
+      expect(await getRegisteredHandler()({}, withAgent('c'))).toEqual({ error: expect.stringContaining("Aider doesn't support the Agent Client Protocol") });
+      expect(runAgentPromptMock).not.toHaveBeenCalled();
+    });
   });
 });

@@ -40,16 +40,18 @@ describe('AgentsSection ACP adapter', () => {
     vi.clearAllMocks();
   });
 
-  it('offers to install a missing adapter without opening the editor', async () => {
-    apiMock.getAgentRoster.mockResolvedValue(roster('integrated'));
+  // Terminal-mode agents need it too: "New from idea" and commit messages run over ACP in either mode.
+  it.each(['integrated', 'terminal'] as const)('offers to install a missing adapter without opening the editor (%s mode)', async mode => {
+    apiMock.getAgentRoster.mockResolvedValue(roster(mode));
     render(<AgentsSection onToast={vi.fn()} />);
 
     await userEvent.click(await screen.findByTestId('agent-row-btn-install-acp-adapter'));
     expect(apiMock.installAcpAdapter).toHaveBeenCalledWith('@agentclientprotocol/claude-agent-acp');
   });
 
-  it('does not mention the adapter for a Terminal-mode agent until it is edited', async () => {
-    apiMock.getAgentRoster.mockResolvedValue(roster('terminal'));
+  it('only mentions an installed adapter in the editor', async () => {
+    apiMock.getAcpAdapterStatus.mockResolvedValue({ ...missingAdapter, installed: true });
+    apiMock.getAgentRoster.mockResolvedValue(roster('integrated'));
     render(<AgentsSection onToast={vi.fn()} />);
 
     await waitFor(() => expect(apiMock.getAcpAdapterStatus).toHaveBeenCalled());

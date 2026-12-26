@@ -84,7 +84,8 @@ website/                ← Astro marketing site
   - `watcher.ts` — chokidar filesystem watcher → push events to renderer
   - `update.ts` — electron-updater auto-update
   - `agents.ts` — coding agent roster CRUD + launching an agent as a PTY session in a worktree
-  - `commit-message-generator.ts` — runs the configured command against the staged diff to draft a commit message
+  - `commit-message-generator.ts` — drafts a commit message from the staged diff, using a roster agent over ACP or the user's own command
+  - `acp-agent.ts` — runs an agent over the Agent Client Protocol; every AI feature reaches a model this way (`runAgentPrompt()` for a single question, `spawnAcpAgent()` for chat). Don't call a provider API or an agent's own print mode
 
 ---
 

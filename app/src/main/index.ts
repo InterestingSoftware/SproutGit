@@ -318,11 +318,11 @@ app.whenReady().then(() => {
   if (isE2EMode) log.info('[e2e] notification handlers ok');
   registerChatHandlers(configDb, userDataPath);
   if (isE2EMode) log.info('[e2e] chat handlers ok');
-  registerCommitMessageGeneratorHandlers();
+  registerCommitMessageGeneratorHandlers(configDb, userDataPath);
   if (isE2EMode) log.info('[e2e] commit message generator handlers ok');
-  registerProjectIdeaGeneratorHandlers(configDb);
+  registerProjectIdeaGeneratorHandlers(configDb, userDataPath);
   if (isE2EMode) log.info('[e2e] project idea generator handlers ok');
-  registerToolTestHandlers();
+  registerToolTestHandlers(configDb, userDataPath);
   if (isE2EMode) log.info('[e2e] tool test handlers ok');
   registerWatchHandlers();
   if (isE2EMode) log.info('[e2e] watch handlers ok');

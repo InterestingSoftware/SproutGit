@@ -2,7 +2,9 @@ import { Sparkles } from "lucide-react";
 import { api } from "../api.js";
 import { useEffect, useState } from "react";
 import {
-  COMMIT_MESSAGE_GENERATOR_PRESETS,
+  agentSupportsAcp,
+  DEFAULT_COMMIT_MESSAGE_GENERATOR_SETTINGS,
+  type AgentRoster,
   type CommitMessageGeneratorSettings,
 } from "@sproutgit/types";
 import { Spinner, type ToastData } from "@sproutgit/ui";
@@ -14,28 +16,30 @@ import { SettingsToolRow, type ToolPreset } from "./SettingsToolRow.js";
 
 interface Props {
   onToast: (msg: string, variant?: ToastData["variant"]) => void;
+  /** The agents configured in the section above; null until loaded. */
+  roster: AgentRoster | null;
 }
 
-function commandLabel(settings: CommitMessageGeneratorSettings): string {
-  if (!settings.command.trim()) return "(not set)";
-  const preset = COMMIT_MESSAGE_GENERATOR_PRESETS.find(
-    (p) => p.id === settings.presetId,
-  );
-  return preset && preset.id !== "custom" ? preset.name : settings.command;
-}
+const DEFAULT_AGENT_PRESET = "default-agent";
+const CUSTOM_PRESET = "custom";
 
-export function CommitMessageGeneratorSection({ onToast }: Props) {
+export function CommitMessageGeneratorSection({ onToast, roster }: Props) {
   const [loading, setLoading] = useState(true);
-  const [presetId, setPresetId] = useState("custom");
+  const [settings, setSettings] = useState<CommitMessageGeneratorSettings>(
+    DEFAULT_COMMIT_MESSAGE_GENERATOR_SETTINGS,
+  );
+  // Kept apart from `settings` so a typed command survives trying out an agent.
   const [command, setCommand] = useState("");
   const [argsText, setArgsText] = useState("");
 
   useEffect(() => {
     void loadCommitMessageGeneratorSettings()
-      .then((settings) => {
-        setPresetId(settings.presetId);
-        setCommand(settings.command);
-        setArgsText(settings.args.join("\n"));
+      .then((loaded) => {
+        setSettings(loaded);
+        if (loaded.kind === "command") {
+          setCommand(loaded.command);
+          setArgsText(loaded.args.join("\n"));
+        }
       })
       .catch((err: unknown) =>
         onToast(
@@ -47,9 +51,21 @@ export function CommitMessageGeneratorSection({ onToast }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const isCustom = settings.kind === "command";
+  const defaultAgent = roster?.agents.find(
+    (a) => a.id === roster.defaultAgentId,
+  );
+  // An agent deleted from the roster falls back to the default one, matching
+  // resolveRosterAgent() in the main process.
+  const chosenAgent =
+    settings.kind === "agent"
+      ? roster?.agents.find((a) => a.id === settings.agentId)
+      : undefined;
+
   function currentSettings(): CommitMessageGeneratorSettings {
+    if (!isCustom) return settings;
     return {
-      presetId,
+      kind: "command",
       command: command.trim(),
       args: argsText
         .split("\n")
@@ -58,35 +74,48 @@ export function CommitMessageGeneratorSection({ onToast }: Props) {
     };
   }
 
-  function selectPreset(id: string) {
-    const preset = COMMIT_MESSAGE_GENERATOR_PRESETS.find((p) => p.id === id);
-    if (!preset) return;
-    setPresetId(preset.id);
-    setCommand(preset.command);
-    setArgsText(preset.args.join("\n"));
-    void save({
-      presetId: preset.id,
-      command: preset.command,
-      args: preset.args,
-    });
+  function currentLabel(): string {
+    if (isCustom) return command.trim() || "(not set)";
+    if (chosenAgent) return chosenAgent.name;
+    return defaultAgent ? `Default agent (${defaultAgent.name})` : "Default agent";
   }
 
-  async function save(
-    settings: CommitMessageGeneratorSettings = currentSettings(),
-  ) {
+  function selectPreset(id: string) {
+    if (id === CUSTOM_PRESET) {
+      // Saved once there is a command to save.
+      setSettings({ kind: "command", command, args: [] });
+      return;
+    }
+    const next: CommitMessageGeneratorSettings = {
+      kind: "agent",
+      agentId: id === DEFAULT_AGENT_PRESET ? null : id,
+    };
+    setSettings(next);
+    void save(next);
+  }
+
+  async function save(next: CommitMessageGeneratorSettings) {
     try {
-      await saveCommitMessageGeneratorSettings(settings);
+      await saveCommitMessageGeneratorSettings(next);
       onToast("Commit message generator saved", "success");
     } catch (err) {
       onToast(String(err), "error");
     }
   }
 
-  const presets: ToolPreset[] = COMMIT_MESSAGE_GENERATOR_PRESETS.map((p) => ({
-    id: p.id,
-    name: p.name,
-    active: presetId === p.id,
-  }));
+  const presets: ToolPreset[] = [
+    {
+      id: DEFAULT_AGENT_PRESET,
+      name: "Default agent",
+      active: !isCustom && !chosenAgent,
+    },
+    ...(roster?.agents ?? []).filter(agentSupportsAcp).map((agent) => ({
+      id: agent.id,
+      name: agent.name,
+      active: chosenAgent?.id === agent.id,
+    })),
+    { id: CUSTOM_PRESET, name: "Custom command", active: isCustom },
+  ];
 
   if (loading) {
     return (
@@ -105,64 +134,77 @@ export function CommitMessageGeneratorSection({ onToast }: Props) {
         testId="commitmsg-row"
         icon={<Sparkles size={13} />}
         title="AI Commit Messages"
-        currentValueLabel={commandLabel(currentSettings())}
+        currentValueLabel={currentLabel()}
         presets={presets}
         onSelectPreset={selectPreset}
+        hideCustom={!isCustom}
         // Command only -- args (which can contain multi-word prompt text
         // with internal spaces) are edited exclusively via the one-per-line
         // textarea below. Joining command+args into one line and
         // re-splitting on whitespace would silently shred any arg
-        // containing a space, e.g. the preset prompt text itself.
+        // containing a space.
         customValue={command}
-        onCustomValueChange={(value) => {
-          setPresetId("custom");
-          setCommand(value);
-        }}
-        customPlaceholder="e.g. claude"
-        onSaveCustom={() => save()}
+        onCustomValueChange={setCommand}
+        customPlaceholder="e.g. my-commit-writer"
+        onSaveCustom={() => save(currentSettings())}
         onTest={() => api.testCommitMessageGenerator(currentSettings())}
         onToast={onToast}
         editExtra={
-          <div className="space-y-1">
-            <label className="text-[11px] font-medium text-(--sg-text-faint)">
-              Arguments (one per line, for fine control)
-            </label>
-            <textarea
-              value={argsText}
-              onChange={(e) => setArgsText(e.target.value)}
-              rows={4}
-              className="w-full resize-none rounded border border-(--sg-input-border) bg-(--sg-input-bg) px-2.5 py-1.5 font-mono text-xs text-(--sg-text)"
-              placeholder={"-p\nWrite a commit message for this staged diff..."}
-            />
-            <button
-              type="button"
-              className="rounded border border-(--sg-border) px-3 py-1.5 text-xs text-(--sg-text) cursor-pointer bg-transparent"
-              onClick={() => void save()}
-            >
-              Save Arguments
-            </button>
-          </div>
+          isCustom && (
+            <div className="space-y-1">
+              <label className="text-[11px] font-medium text-(--sg-text-faint)">
+                Arguments (one per line, for fine control)
+              </label>
+              <textarea
+                value={argsText}
+                onChange={(e) => setArgsText(e.target.value)}
+                rows={4}
+                className="w-full resize-none rounded border border-(--sg-input-border) bg-(--sg-input-bg) px-2.5 py-1.5 font-mono text-xs text-(--sg-text)"
+                placeholder={"--style\n$SPROUTGIT_RECENT_COMMITS"}
+              />
+              <button
+                type="button"
+                className="rounded border border-(--sg-border) px-3 py-1.5 text-xs text-(--sg-text) cursor-pointer bg-transparent"
+                onClick={() => void save(currentSettings())}
+              >
+                Save Arguments
+              </button>
+            </div>
+          )
         }
       />
 
       <div className="border-t border-(--sg-border) px-5 py-3 text-[11px] text-(--sg-text-faint) space-y-1">
         <p className="font-semibold text-(--sg-text-dim)">How it runs</p>
-        <p>
-          The staged diff is written to the command&apos;s stdin. The command
-          must print the commit message (subject + optional body) to stdout — a
-          non-zero exit code or empty stdout is treated as a failure.
-        </p>
-        <p>
-          Available env vars: <code>SPROUTGIT_WORKSPACE</code>,{" "}
-          <code>SPROUTGIT_WORKSPACE_NAME</code>,{" "}
-          <code>SPROUTGIT_ROOT_PATH</code>,{" "}
-          <code>SPROUTGIT_WORKTREES_PATH</code>, <code>SPROUTGIT_WORKTREE</code>
-          , <code>SPROUTGIT_WORKTREE_NAME</code>, <code>SPROUTGIT_OS</code>, and{" "}
-          <code>SPROUTGIT_RECENT_COMMITS</code> (the last 10 commit subjects,
-          newline-separated — useful as a style reference). Reference them in an
-          argument as <code>$SPROUTGIT_RECENT_COMMITS</code>; SproutGit
-          substitutes the value directly (no shell is involved).
-        </p>
+        {isCustom ? (
+          <>
+            <p>
+              The staged diff is written to the command&apos;s stdin. The
+              command must print the commit message (subject + optional body) to
+              stdout — a non-zero exit code or empty stdout is treated as a
+              failure.
+            </p>
+            <p>
+              Available env vars: <code>SPROUTGIT_WORKSPACE</code>,{" "}
+              <code>SPROUTGIT_WORKSPACE_NAME</code>,{" "}
+              <code>SPROUTGIT_ROOT_PATH</code>,{" "}
+              <code>SPROUTGIT_WORKTREES_PATH</code>,{" "}
+              <code>SPROUTGIT_WORKTREE</code>,{" "}
+              <code>SPROUTGIT_WORKTREE_NAME</code>, <code>SPROUTGIT_OS</code>,
+              and <code>SPROUTGIT_RECENT_COMMITS</code> (the last 10 commit
+              subjects, newline-separated — useful as a style reference).
+              Reference them in an argument as{" "}
+              <code>$SPROUTGIT_RECENT_COMMITS</code>; SproutGit substitutes the
+              value directly (no shell is involved).
+            </p>
+          </>
+        ) : (
+          <p>
+            The agent gets your staged diff and last 10 commit subjects over the
+            Agent Client Protocol (ACP), the same connection Chat uses, with its
+            own sign-in.
+          </p>
+        )}
       </div>
     </div>
   );
