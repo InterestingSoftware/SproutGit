@@ -441,6 +441,11 @@ const api = {
   chatSend: (args: { sessionId: string; prompt: string }): Promise<void> =>
     invoke(IPC.CHAT_SEND, args),
 
+  /** Ends the current reply; the conversation stays open. */
+  chatCancel: (sessionId: string): Promise<void> =>
+    invoke(IPC.CHAT_CANCEL, sessionId),
+
+  /** Ends the whole chat session and its agent process. */
   chatStop: (sessionId: string): Promise<void> =>
     invoke(IPC.CHAT_STOP, sessionId),
 

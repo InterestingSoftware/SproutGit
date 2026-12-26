@@ -79,6 +79,7 @@ export const IPC = {
   // ── Chat (Integrated agent mode) ────────────────────────────────────────
   CHAT_START: 'chat:start',
   CHAT_SEND: 'chat:send',
+  CHAT_CANCEL: 'chat:cancel',
   CHAT_STOP: 'chat:stop',
   CHAT_RESPOND_PERMISSION: 'chat:respondPermission',
   CHAT_SET_CONFIG_OPTION: 'chat:setConfigOption',
@@ -342,6 +343,7 @@ export type IpcMap = {
   // ── Chat (Integrated agent mode) ─────────────────────────────────────────
   'chat:start':             { args: [args: { worktreePath: string; initialPrompt?: string; agentId?: string }]; result: { sessionId: string; configOptions: ChatConfigOption[] } };
   'chat:send':              { args: [args: { sessionId: string; prompt: string }];                  result: void };
+  'chat:cancel':            { args: [sessionId: string];                                            result: void };
   'chat:stop':              { args: [sessionId: string];                                            result: void };
   'chat:respondPermission': { args: [args: { sessionId: string; requestId: string; optionId: string }]; result: void };
   'chat:setConfigOption':   { args: [args: { sessionId: string; configId: string; value: string | boolean }]; result: ChatConfigOption[] };

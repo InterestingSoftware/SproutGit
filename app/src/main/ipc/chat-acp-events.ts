@@ -17,6 +17,8 @@
  * is the one exception: it surfaces agent-exposed session settings (model
  * choice being the main example) that the old shape had no equivalent for.
  */
+import { stripVTControlCharacters } from 'node:util';
+import { diffLines } from './chat-diff.js';
 import type {
   ContentBlock,
   RequestPermissionRequest,
@@ -39,28 +41,53 @@ function extractText(block: ContentBlock): string {
   return block.type === 'text' ? block.text : '';
 }
 
-function toolCallContentText(content: ToolCallContent[] | null | undefined): string {
-  if (!content || content.length === 0) return '';
+/** Removes terminal colour codes, and the Markdown fence some agents (Claude Code) put around command output. */
+function cleanOutput(text: string): string {
+  const plain = stripVTControlCharacters(text);
+  const fenced = /^\s*(`{3,})[^\n`]*\n([\s\S]*?)\n?\1\s*$/.exec(plain);
+  return fenced ? fenced[2]! : plain;
+}
+
+function inputField(input: unknown, key: string): unknown {
+  return typeof input === 'object' && input !== null ? (input as Record<string, unknown>)[key] : undefined;
+}
+
+/** The shell command in a tool's raw input: a string, or an argv array such as `["bash", "-lc", "npm test"]`. */
+function commandOf(input: unknown): string | undefined {
+  const command = inputField(input, 'command');
+  if (typeof command === 'string') return command || undefined;
+  if (!Array.isArray(command) || !command.every(part => typeof part === 'string') || command.length === 0) return undefined;
+  return command.length === 3 && /^-l?c$/.test(command[1]!) ? command[2] : command.join(' ');
+}
+
+function toolOutput(content: ToolCallContent[], input: unknown): string {
+  const description = inputField(input, 'description');
   return content
-    .map(item => {
-      if (item.type === 'content') return extractText(item.content);
-      if (item.type === 'diff') return `${item.path}\n${item.newText}`;
-      if (item.type === 'terminal') return '[terminal output]';
-      return '';
-    })
-    .filter(Boolean)
+    .map(item => (item.type === 'content' ? extractText(item.content) : ''))
+    // Claude Code shows a command's description as its content until the output arrives.
+    .filter(text => text && text !== description)
+    .map(cleanOutput)
     .join('\n');
 }
 
-function toChatToolUse(toolCall: ToolCall | ToolCallUpdate): ChatToolUse {
-  const toolUse: ChatToolUse = {
-    id: toolCall.toolCallId,
-    name: toolCall.title || toolCall.toolCallId,
-    input: toolCall.rawInput,
+/** The fields an ACP tool call (or update to one) sets. Absent and null fields mean "unchanged", so they're left out. */
+function toolFields(toolCall: ToolCall | ToolCallUpdate): Partial<Omit<ChatToolUse, 'id'>> {
+  const { title, status, rawInput, content } = toolCall;
+  const command = commandOf(rawInput);
+  const diffs = (content ?? []).filter(item => item.type === 'diff').map(d => diffLines(d.path, d.oldText, d.newText));
+  const output = content ? toolOutput(content, rawInput) : '';
+  return {
+    ...(title ? { title } : {}),
+    ...(status ? { status: status === 'completed' || status === 'failed' ? status : 'running' } : {}),
+    ...(command ? { command } : {}),
+    ...(rawInput !== undefined && rawInput !== null ? { input: rawInput } : {}),
+    ...(diffs.length > 0 ? { diffs } : {}),
+    ...(output ? { output } : {}),
   };
-  if (toolCall.content !== undefined) toolUse.result = toolCallContentText(toolCall.content);
-  if (toolCall.status === 'failed') toolUse.isError = true;
-  return toolUse;
+}
+
+function toChatToolUse(toolCall: ToolCall | ToolCallUpdate): ChatToolUse {
+  return { id: toolCall.toolCallId, title: toolCall.toolCallId, status: 'running', ...toolFields(toolCall) };
 }
 
 /** Ensures the turn's assistant bubble has been opened, returning any `assistant_message_start` event needed plus its id. */
@@ -87,16 +114,10 @@ export function translateSessionUpdate(update: SessionUpdate, turn: TurnState): 
       return events;
     }
     case 'tool_call_update': {
-      const hasTerminalStatus = update.status === 'completed' || update.status === 'failed';
-      if (update.content === undefined && !hasTerminalStatus) return [];
+      const changes = toolFields(update);
+      if (Object.keys(changes).length === 0) return [];
       const { events, messageId } = ensureMessageStarted(turn);
-      events.push({
-        type: 'tool_result',
-        messageId,
-        toolUseId: update.toolCallId,
-        result: toolCallContentText(update.content),
-        isError: update.status === 'failed',
-      });
+      events.push({ type: 'tool_update', messageId, toolUseId: update.toolCallId, changes });
       return events;
     }
     case 'config_option_update':

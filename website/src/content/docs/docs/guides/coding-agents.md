@@ -46,6 +46,13 @@ recognizes as speaking the
 Claude Code, Gemini CLI, Codex CLI, Kiro, and Cursor. The mode toggle in the
 Agent row is disabled for any other command.
 
+In the Chat tab, each command or file change the agent makes is one line; click
+it for the full command, its output, or the diff. Once the agent moves on, a
+run of them folds into a summary such as "Created 3 files, ran 1 command".
+**Stop** ends the current reply and keeps the conversation, so you can send
+another message and carry on. The two menus under the message box hold the
+agent's own settings: model and speed in one, permission mode in the other.
+
 Two of those CLIs speak ACP natively via a flag or subcommand
 (`gemini --acp`, `kiro-cli acp`, `cursor-agent acp`) and need nothing extra.
 Claude Code and Codex CLI need a small separate adapter package, since
