@@ -4,7 +4,7 @@
  * `.cmd` files next to Unix scripts of the same name, which is what broke
  * installs there. The folders have spaces and an `&`, like some user names.
  */
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,7 +30,8 @@ describe('installing an ACP adapter', { timeout: 30_000 }, () => {
   let userDataPath: string;
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), 'sg acp & install-'));
+    // The temp folder can be a short name (RUNNER~1) on Windows, which `where` spells out.
+    root = realpathSync.native(mkdtempSync(join(tmpdir(), 'sg acp & install-')));
     userDataPath = join(root, 'user data');
     const npmDir = join(root, 'node js');
     mkdirSync(npmDir);
