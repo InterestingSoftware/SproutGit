@@ -204,6 +204,7 @@ import type {
   CommitEntry,
   RefInfo,
   WorktreeStatusResult,
+  CheckoutResult,
   DiffFileEntry,
   WorktreePushStatus,
   RefsResult,
@@ -266,10 +267,10 @@ export type IpcMap = {
   'git:status':      { args: [worktreePath: string];                                         result: WorktreeStatusResult };
   'git:stage':       { args: [args: { worktreePath: string; paths: string[] }];              result: void };
   'git:unstage':     { args: [args: { worktreePath: string; paths: string[] }];              result: void };
-  'git:stageHunk':   { args: [args: { worktreePath: string; filePath: string; hunkIndex: number; lineIndices?: number[] | null }]; result: void };
-  'git:unstageHunk': { args: [args: { worktreePath: string; filePath: string; hunkIndex: number; lineIndices?: number[] | null }]; result: void };
+  'git:stageHunk':   { args: [args: { worktreePath: string; filePath: string; hunkIndex: number; lineIndices?: number[] | null; expected?: string | null }]; result: void };
+  'git:unstageHunk': { args: [args: { worktreePath: string; filePath: string; hunkIndex: number; lineIndices?: number[] | null; expected?: string | null }]; result: void };
   'git:commit':      { args: [args: { worktreePath: string; message: string }];              result: void };
-  'git:checkout':    { args: [args: { worktreePath: string; targetRef: string }];            result: void };
+  'git:checkout':    { args: [args: { worktreePath: string; targetRef: string }];            result: CheckoutResult };
   'git:reset':       { args: [args: { worktreePath: string; targetRef: string; mode: 'soft'|'mixed'|'hard' }]; result: void };
   'git:fetch':       { args: [worktreePath: string];                                         result: FetchSummary };
   'git:pull':        { args: [worktreePath: string];                                         result: void };
@@ -281,9 +282,9 @@ export type IpcMap = {
   'git:stagedFileDiff':   { args: [args: { worktreePath: string; file?: string }];            result: string };
   'git:stashCreate': { args: [args: { worktreePath: string; message?: string }];             result: void };
   'git:stashList':   { args: [worktreePath: string];                                         result: StashListResult };
-  'git:stashApply':  { args: [args: { worktreePath: string; ref: string }];                  result: void };
-  'git:stashPop':    { args: [args: { worktreePath: string; ref: string }];                  result: void };
-  'git:stashDrop':   { args: [args: { worktreePath: string; ref: string }];                  result: void };
+  'git:stashApply':  { args: [args: { worktreePath: string; hash: string }];                 result: void };
+  'git:stashPop':    { args: [args: { worktreePath: string; hash: string }];                 result: void };
+  'git:stashDrop':   { args: [args: { worktreePath: string; hash: string }];                 result: void };
   'git:cherryPick':  { args: [args: { worktreePath: string; sha: string }];                  result: void };
   'git:conflictContent': { args: [args: { worktreePath: string; relativePath: string }];      result: ConflictFileContentResult };
   'git:getConfig':   { args: [key: string];                                                  result: string | null };

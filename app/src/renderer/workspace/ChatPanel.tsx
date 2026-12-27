@@ -1,235 +1,53 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Bot, Square } from 'lucide-react';
-import { api } from '../api.js';
-import type { ChatConfigOption, ChatPermissionRequest, ChatStreamEvent } from '@sproutgit/types';
+import type { ChatPermissionRequest } from '@sproutgit/types';
+import {
+  respondToChatPermission,
+  sendChatMessage,
+  setChatConfigOption,
+  setChatDraft,
+  stopChatTurn,
+  useChatConversation,
+} from '../stores/chat-store.js';
 import { ChatSettings } from './chat/ChatSettings.js';
 import { ChatText } from './chat/ChatText.js';
 import { ToolDetails, ToolSteps } from './chat/ToolSteps.js';
-import { applyTranscriptEvent, endTurn, formatElapsed, withKnownDetails, type TranscriptItem } from './chat/transcript.js';
+import { formatElapsed, withKnownDetails, type TranscriptItem } from './chat/transcript.js';
 
 type Props = {
   worktreePath: string;
-  /** Sent automatically once, as if the user had typed and submitted it, the first time this panel mounts for `worktreePath` — used to kick off boilerplate scaffolding right after a new project is created. */
-  autoPrompt?: string;
 };
 
 /** Distance from the bottom, in px, within which new content keeps the transcript scrolled to the end. */
 const STICK_TO_BOTTOM_PX = 40;
 
 /**
- * Integrated AI agent chat — spawns the configured agent's Agent Client
- * Protocol (ACP) mode and renders the translated session updates: the
- * agent's prose, its tool calls as one-line rows that fold away once done,
- * permission requests above the message box, and a Stop button while a turn
- * is running.
+ * Integrated AI agent chat — shows a worktree's conversation with the
+ * configured agent (see chat-store.ts, which owns it): the agent's prose, its
+ * tool calls as one-line rows that fold away once done, permission requests
+ * above the message box, and a Stop button while a turn is running.
  */
-export function ChatPanel({ worktreePath, autoPrompt }: Props) {
-  const [items, setItems] = useState<TranscriptItem[]>([]);
-  const [prompt, setPrompt] = useState('');
-  /** When the current turn started, or null when the agent is idle. */
-  const [busySince, setBusySince] = useState<number | null>(null);
-  const [stopping, setStopping] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // A queue: an agent running tools in parallel can ask about several at once.
-  const [permissions, setPermissions] = useState<ChatPermissionRequest[]>([]);
-  const [configOptions, setConfigOptions] = useState<ChatConfigOption[]>([]);
+export function ChatPanel({ worktreePath }: Props) {
+  const { items, draft, busySince, stoppedAt, error, permissions, configOptions } = useChatConversation(worktreePath);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const atBottomRef = useRef(true);
-  const sessionIdRef = useRef<string | null>(null);
-  const busySinceRef = useRef<number | null>(null);
-  const stoppedAtRef = useRef<number | null>(null);
-  const nextIdRef = useRef(0);
-  // Bumped whenever a session still starting up is no longer wanted, so its
-  // late arrival is shut down instead of adopted.
-  const startGenerationRef = useRef(0);
-  const mountedRef = useRef(false);
-  const worktreePathRef = useRef(worktreePath);
-  // Tracks the worktreePath an autoPrompt has already been sent for, so it
-  // fires exactly once per worktree — not on every render where autoPrompt
-  // happens to be truthy, and not again if the user switches away and back.
-  const autoPromptSentForRef = useRef<string | null>(null);
 
   const busy = busySince !== null;
+  const stopping = stoppedAt !== null;
   const permission = permissions[0];
 
-  function setTurnStart(at: number | null) {
-    busySinceRef.current = at;
-    setBusySince(at);
-  }
-
-  useEffect(() => {
-    mountedRef.current = true;
-    // A Chat panel is scoped to one worktree — reset it when that changes.
-    if (worktreePathRef.current !== worktreePath) {
-      worktreePathRef.current = worktreePath;
-      startGenerationRef.current++;
-      stoppedAtRef.current = null;
-      atBottomRef.current = true;
-      setItems([]);
-      setStopping(false);
-      setError(null);
-      setPermissions([]);
-      setConfigOptions([]);
-      // A message could have been in flight when the user switched worktrees —
-      // without this, the turn stays "running" and blocks every send (including
-      // an autoPrompt) in the worktree just switched to.
-      setTurnStart(null);
-    }
-    return () => {
-      mountedRef.current = false;
-      if (sessionIdRef.current) void api.chatStop(sessionIdRef.current).catch(() => undefined);
-      sessionIdRef.current = null;
-    };
-  }, [worktreePath]);
-
-  useEffect(() => {
-    // autoPrompt can arrive as a prop update after this panel has already
-    // mounted (e.g. the parent sets it in its own effect, which — since
-    // child effects run before parent effects — fires after this component's
-    // first render for a fresh worktree) — so this can't be a mount-only
-    // effect keyed just on worktreePath; it must react to autoPrompt itself.
-    if (!autoPrompt) return;
-    if (autoPromptSentForRef.current === worktreePath) return;
-    autoPromptSentForRef.current = worktreePath;
-    void send(autoPrompt);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoPrompt, worktreePath]);
-
-  useEffect(() => {
-    const offStream = api.onChatStream(({ sessionId: sid, event }) => {
-      if (sid !== sessionIdRef.current) return;
-      applyStreamEvent(event);
-    });
-    const offExit = api.onChatExit(({ sessionId: sid }) => {
-      if (sid !== sessionIdRef.current) return;
-      sessionIdRef.current = null;
-      if (stoppedAtRef.current !== null) finishTurn('The agent didn’t respond to Stop, so it was closed. Your next message starts a new conversation.');
-      else if (busySinceRef.current !== null) finishTurn('The agent closed before it finished. Your next message starts a new conversation.');
-      setConfigOptions([]);
-    });
-    return () => { offStream(); offExit(); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // Must stay above the scrolling effect: a conversation opens at its end.
+  useLayoutEffect(() => { atBottomRef.current = true; }, [worktreePath]);
 
   useLayoutEffect(() => {
     if (atBottomRef.current) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
-  }, [items, error, permission]);
+  }, [worktreePath, items, error, permission]);
 
-  function newId(): string {
-    return `local-${nextIdRef.current++}`;
-  }
-
-  /** Ends the current turn, leaving `note` under it. */
-  function finishTurn(note: string | null) {
-    const now = Date.now();
-    const stoppedAt = stoppedAtRef.current ?? undefined;
-    const id = newId();
-    setItems(prev => {
-      const ended = endTurn(prev, now, stoppedAt);
-      return note ? [...ended, { type: 'note', id, text: note }] : ended;
-    });
-    stoppedAtRef.current = null;
-    setStopping(false);
-    setTurnStart(null);
-    setPermissions([]);
-  }
-
-  function elapsed(): string {
-    return formatElapsed(Date.now() - (busySinceRef.current ?? Date.now()));
-  }
-
-  function applyStreamEvent(event: ChatStreamEvent) {
-    switch (event.type) {
-      case 'permission_request':
-        setPermissions(prev => [...prev, { requestId: event.requestId, toolUse: event.toolUse, options: event.options }]);
-        break;
-      case 'config_options':
-        setConfigOptions(event.options);
-        break;
-      case 'result':
-        if (event.cancelled) finishTurn(`You stopped the agent after ${elapsed()}. Send a message to carry on.`);
-        else finishTurn(event.success ? `Finished in ${elapsed()}` : null);
-        if (!event.success) setError(event.summary || 'The agent reported an error.');
-        break;
-      case 'error':
-        finishTurn(null);
-        setError(event.message);
-        break;
-      default: {
-        const now = Date.now();
-        setItems(prev => applyTranscriptEvent(prev, event, now));
-      }
-    }
-  }
-
-  async function respondToPermission(optionId: string) {
-    if (!permission || !sessionIdRef.current) return;
-    const { requestId } = permission;
-    setPermissions(prev => prev.filter(p => p.requestId !== requestId));
-    try {
-      await api.chatRespondPermission({ sessionId: sessionIdRef.current, requestId, optionId });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  async function send(overrideText?: string) {
-    const trimmed = (overrideText ?? prompt).trim();
-    if (!trimmed || busySinceRef.current !== null) return;
-    const generation = startGenerationRef.current;
-    setError(null);
-    if (overrideText === undefined) setPrompt('');
-    const id = newId();
+  function send() {
+    if (busy || !draft.trim()) return;
     atBottomRef.current = true;
-    setItems(prev => [...prev, { type: 'user', id, text: trimmed }]);
-    setTurnStart(Date.now());
-    try {
-      if (!sessionIdRef.current) {
-        const { sessionId, configOptions: initialConfigOptions } = await api.chatStart({ worktreePath, initialPrompt: trimmed });
-        if (generation !== startGenerationRef.current || !mountedRef.current) {
-          void api.chatStop(sessionId).catch(() => undefined);
-          return;
-        }
-        sessionIdRef.current = sessionId;
-        setConfigOptions(initialConfigOptions);
-      } else {
-        await api.chatSend({ sessionId: sessionIdRef.current, prompt: trimmed });
-      }
-    } catch (err) {
-      if (generation !== startGenerationRef.current) return;
-      finishTurn(null);
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  async function stop() {
-    if (busySinceRef.current === null || stoppedAtRef.current !== null) return;
-    if (!sessionIdRef.current) {
-      // Still starting up: there's no turn to cancel yet, so drop the session when it arrives.
-      startGenerationRef.current++;
-      finishTurn('You stopped the agent before it started.');
-      return;
-    }
-    stoppedAtRef.current = Date.now();
-    setStopping(true);
-    setPermissions([]);
-    try {
-      await api.chatCancel(sessionIdRef.current);
-    } catch (err) {
-      stoppedAtRef.current = null;
-      setStopping(false);
-      setError(err instanceof Error ? err.message : String(err));
-    }
-  }
-
-  async function setConfigOption(configId: string, value: string | boolean) {
-    if (!sessionIdRef.current) return;
-    try {
-      const updated = await api.chatSetConfigOption({ sessionId: sessionIdRef.current, configId, value });
-      setConfigOptions(updated);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-    }
+    setChatDraft(worktreePath, '');
+    void sendChatMessage(worktreePath, draft);
   }
 
   return (
@@ -267,17 +85,17 @@ export function ChatPanel({ worktreePath, autoPrompt }: Props) {
             key={permission.requestId}
             request={{ ...permission, toolUse: withKnownDetails(permission.toolUse, items) }}
             worktreePath={worktreePath}
-            onRespond={optionId => void respondToPermission(optionId)}
+            onRespond={optionId => void respondToChatPermission(worktreePath, permission.requestId, optionId)}
           />
         )}
         <div className="shrink-0 rounded-xl border border-(--sg-input-border) bg-(--sg-input-bg) focus-within:border-(--sg-input-focus)">
           <textarea
-            value={prompt}
-            onChange={e => setPrompt(e.target.value)}
+            value={draft}
+            onChange={e => setChatDraft(worktreePath, e.target.value)}
             onKeyDown={e => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                 e.preventDefault();
-                void send();
+                send();
               }
             }}
             rows={2}
@@ -288,13 +106,13 @@ export function ChatPanel({ worktreePath, autoPrompt }: Props) {
           />
           <div className="flex items-center gap-2 pr-2 pb-2 pl-1.5">
             {configOptions.length > 0
-              ? <ChatSettings options={configOptions} onChange={(configId, value) => void setConfigOption(configId, value)} />
+              ? <ChatSettings options={configOptions} onChange={(configId, value) => void setChatConfigOption(worktreePath, configId, value)} />
               : <div className="flex-1" />}
             {busy ? (
               <button
                 type="button"
                 className="inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-(--sg-danger) bg-transparent px-3 text-xs font-semibold text-(--sg-danger) hover:bg-(--sg-danger)/10 disabled:cursor-default disabled:opacity-60"
-                onClick={() => void stop()}
+                onClick={() => void stopChatTurn(worktreePath)}
                 disabled={stopping}
                 data-testid="btn-chat-stop"
               >
@@ -305,8 +123,8 @@ export function ChatPanel({ worktreePath, autoPrompt }: Props) {
               <button
                 type="button"
                 className="min-h-8 shrink-0 cursor-pointer rounded-lg border-none bg-(--sg-primary) px-3.5 text-xs font-semibold text-white hover:bg-(--sg-primary-hover) disabled:cursor-default disabled:opacity-50"
-                onClick={() => void send()}
-                disabled={!prompt.trim()}
+                onClick={send}
+                disabled={!draft.trim()}
                 data-testid="btn-chat-send"
               >
                 Send

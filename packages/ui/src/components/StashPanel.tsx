@@ -12,9 +12,9 @@ type Props = {
   hasChangesToStash: boolean;
   listStashes: (worktreePath: string) => Promise<StashListResult>;
   createStash: (worktreePath: string, message?: string) => Promise<void>;
-  applyStash: (worktreePath: string, ref: string) => Promise<void>;
-  popStash: (worktreePath: string, ref: string) => Promise<void>;
-  dropStash: (worktreePath: string, ref: string) => Promise<void>;
+  applyStash: (worktreePath: string, hash: string) => Promise<void>;
+  popStash: (worktreePath: string, hash: string) => Promise<void>;
+  dropStash: (worktreePath: string, hash: string) => Promise<void>;
   onToast?: ((message: string, variant: 'success' | 'error') => void) | undefined;
   /** Called after apply/pop/create, since those touch the working tree/index. */
   onChanged?: (() => void) | undefined;
@@ -50,6 +50,7 @@ export function StashPanel({
     queryKey: stashKey,
     queryFn: async () => (await listStashes(worktreePath)).stashes,
     staleTime: 0,
+    refetchInterval: expanded ? 3_000 : false, // all worktrees share one stash list
     retry: 0,
     throwOnError: false,
   });
@@ -70,7 +71,7 @@ export function StashPanel({
   });
 
   const applyMutation = useMutation({
-    mutationFn: (ref: string) => applyStashFn(worktreePath, ref),
+    mutationFn: (hash: string) => applyStashFn(worktreePath, hash),
     onSuccess: () => {
       onToast?.('Stash applied', 'success');
       onChanged?.();
@@ -79,7 +80,7 @@ export function StashPanel({
   });
 
   const popMutation = useMutation({
-    mutationFn: (ref: string) => popStashFn(worktreePath, ref),
+    mutationFn: (hash: string) => popStashFn(worktreePath, hash),
     onSuccess: () => {
       onToast?.('Stash popped', 'success');
       invalidate();
@@ -89,7 +90,7 @@ export function StashPanel({
   });
 
   const dropMutation = useMutation({
-    mutationFn: (ref: string) => dropStashFn(worktreePath, ref),
+    mutationFn: (hash: string) => dropStashFn(worktreePath, hash),
     onSuccess: () => {
       onToast?.('Stash dropped', 'success');
       invalidate();
@@ -154,16 +155,16 @@ export function StashPanel({
             ) : null}
             {stashes.map(s => (
               <StashRow
-                key={s.ref}
+                key={s.hash}
                 entry={s}
                 iconBtnClass={iconBtn}
-                onApply={() => applyMutation.mutate(s.ref)}
-                onPop={() => popMutation.mutate(s.ref)}
-                onDrop={() => dropMutation.mutate(s.ref)}
+                onApply={() => applyMutation.mutate(s.hash)}
+                onPop={() => popMutation.mutate(s.hash)}
+                onDrop={() => dropMutation.mutate(s.hash)}
                 disabled={anyStashOpPending}
-                applying={applyMutation.isPending && applyMutation.variables === s.ref}
-                popping={popMutation.isPending && popMutation.variables === s.ref}
-                dropping={dropMutation.isPending && dropMutation.variables === s.ref}
+                applying={applyMutation.isPending && applyMutation.variables === s.hash}
+                popping={popMutation.isPending && popMutation.variables === s.hash}
+                dropping={dropMutation.isPending && dropMutation.variables === s.hash}
               />
             ))}
           </div>

@@ -122,6 +122,21 @@ describe('agent chat', () => {
     await assertNoErrors();
   });
 
+  it('keeps the agent working while another tab is open', async () => {
+    const assertNoErrors = monitorErrors();
+    await sendMessage('something slow');
+    await expect($('[data-testid="chat-tool-use"][data-status="running"]')).toBeDisplayed();
+
+    await $('[data-testid="tab-files"]').click();
+    await expect($('[data-testid="chat-panel"]')).not.toExist();
+    await $('[data-testid="tab-chat"]').click();
+
+    await expect($('[data-testid="chat-tool-use"][data-status="running"]')).toBeDisplayed();
+    await $('[data-testid="btn-chat-stop"]').click();
+    await expect($('[data-testid="chat-note"]')).toHaveText(/^You stopped the agent/);
+    await assertNoErrors();
+  });
+
   it('asks for permission above the message box and passes the answer on', async () => {
     const assertNoErrors = monitorErrors();
     await sendMessage('commit it');

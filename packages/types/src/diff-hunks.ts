@@ -97,6 +97,11 @@ export function parseFileDiff(raw: string): ParsedFileDiff | null {
   return { oldPath, newPath, headerLines, hunks };
 }
 
+/** A hunk's own lines as text. Leaves out its line numbers, which move when something above it changes. */
+export function hunkFingerprint(hunk: DiffHunk): string {
+  return JSON.stringify(hunk.lines.map(line => [line.kind, line.content, line.noNewlineAtEof ?? false]));
+}
+
 function normalizeDiffPath(pathPart: string): string | null {
   if (pathPart === '/dev/null') return null;
   return pathPart.replace(/^[ab]\//, '');

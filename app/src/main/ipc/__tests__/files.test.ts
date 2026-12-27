@@ -487,4 +487,16 @@ describe('resolveSafePath security boundary (via file:read / file:write)', () =>
     const result = (await read({}, { worktreePath: root, relativePath: 'link-dir/file.txt' })) as FileReadResult;
     expect(result.content).toBe('inside');
   });
+
+  it('refuses files the editor would damage by saving them back', async () => {
+    writeFileSync(join(root, 'image.png'), Buffer.from([0x89, 0x50, 0x00, 0x01]));
+    writeFileSync(join(root, 'latin1.txt'), Buffer.from('caf\u00e9', 'latin1'));
+    writeFileSync(join(root, 'utf8.txt'), '\ufeffcaf\u00e9');
+    const read = registerAndGetHandlers()(IPC.FILE_READ);
+
+    await expect(read({}, { worktreePath: root, relativePath: 'image.png' })).rejects.toThrow(/binary file/);
+    await expect(read({}, { worktreePath: root, relativePath: 'latin1.txt' })).rejects.toThrow(/isn't UTF-8/);
+    const { content } = (await read({}, { worktreePath: root, relativePath: 'utf8.txt' })) as FileReadResult;
+    expect(content).toBe('\ufeffcaf\u00e9');
+  });
 });

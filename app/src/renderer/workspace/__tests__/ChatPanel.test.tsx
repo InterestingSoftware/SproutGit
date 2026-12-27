@@ -29,8 +29,12 @@ vi.mock('../../api.js', () => ({
 }));
 
 import { ChatPanel } from '../ChatPanel.js';
+import { closeChat, resetChatStoreForTests, sendChatMessage } from '../../stores/chat-store.js';
 
-afterEach(() => { cleanup(); });
+afterEach(() => {
+  cleanup();
+  resetChatStoreForTests();
+});
 
 // jsdom doesn't implement Element.scrollTo — ChatPanel calls it to autoscroll
 // the transcript on new messages.
@@ -457,38 +461,13 @@ describe('ChatPanel', () => {
     expect(screen.getByText(/Chat with your configured AI agent/)).toBeTruthy();
   });
 
-  it('sends autoPrompt automatically when provided on initial mount', async () => {
+  it('shows a message sent for the user before the panel opened', async () => {
     chatStartMock.mockResolvedValue({ sessionId: 'session-1', configOptions: [] });
-    render(<ChatPanel worktreePath="/ws/wt" autoPrompt="scaffold this project" />);
+    await sendChatMessage('/ws/wt', 'scaffold this project');
+    render(<ChatPanel worktreePath="/ws/wt" />);
 
-    await waitFor(() => expect(chatStartMock).toHaveBeenCalledWith({ worktreePath: '/ws/wt', initialPrompt: 'scaffold this project' }));
+    expect(chatStartMock).toHaveBeenCalledWith({ worktreePath: '/ws/wt', initialPrompt: 'scaffold this project' });
     expect(screen.getByText('scaffold this project')).toBeTruthy();
-  });
-
-  it('sends autoPrompt when it arrives as a prop update after the panel already mounted with none', async () => {
-    // Reproduces the real ordering: the parent sets autoPrompt in its own
-    // effect, which — since child effects run before parent effects — fires
-    // after this component's first render for a fresh worktree, so autoPrompt
-    // arrives as a later prop update rather than being present on mount.
-    chatStartMock.mockResolvedValue({ sessionId: 'session-1', configOptions: [] });
-    const { rerender } = render(<ChatPanel worktreePath="/ws/wt" />);
-
-    expect(chatStartMock).not.toHaveBeenCalled();
-    rerender(<ChatPanel worktreePath="/ws/wt" autoPrompt="scaffold this project" />);
-
-    await waitFor(() => expect(chatStartMock).toHaveBeenCalledWith({ worktreePath: '/ws/wt', initialPrompt: 'scaffold this project' }));
-  });
-
-  it('does not resend the same autoPrompt if the worktree is left and revisited', async () => {
-    chatStartMock.mockResolvedValue({ sessionId: 'session-1', configOptions: [] });
-    const { rerender } = render(<ChatPanel worktreePath="/ws/wt-a" autoPrompt="scaffold A" />);
-    await waitFor(() => expect(chatStartMock).toHaveBeenCalledTimes(1));
-
-    rerender(<ChatPanel worktreePath="/ws/wt-b" />);
-    rerender(<ChatPanel worktreePath="/ws/wt-a" autoPrompt="scaffold A" />);
-
-    // Still just the one call from the original visit — not resent on return.
-    expect(chatStartMock).toHaveBeenCalledTimes(1);
   });
 
   it('clears busy when switching worktrees, so the new worktree is not stuck unable to send', async () => {
@@ -508,17 +487,41 @@ describe('ChatPanel', () => {
     expect((screen.getByTestId('btn-chat-send') as HTMLButtonElement).disabled).toBe(false);
   });
 
-  it('calls chatStop for the active session on unmount', async () => {
+  it('keeps the agent running while the panel is closed, and shows what it did meanwhile', async () => {
     const user = userEvent.setup();
     chatStartMock.mockResolvedValue({ sessionId: 'session-1', configOptions: [] });
-    chatStopMock.mockResolvedValue(undefined);
     const { unmount } = render(<ChatPanel worktreePath="/ws/wt" />);
-
     await user.type(screen.getByTestId('input-chat-prompt'), 'hi');
     await user.click(screen.getByTestId('btn-chat-send'));
-    await waitFor(() => expect(chatStartMock).toHaveBeenCalled());
+    await flushPromises();
 
     unmount();
+    expect(chatStopMock).not.toHaveBeenCalled();
+    const stream = captureStreamCallback();
+    stream({ sessionId: 'session-1', event: { type: 'assistant_message_start', messageId: 'm1' } });
+    stream({ sessionId: 'session-1', event: { type: 'assistant_text_delta', messageId: 'm1', text: 'Done while you were away' } });
+    stream({ sessionId: 'session-1', event: { type: 'result', success: true, summary: '' } });
+
+    render(<ChatPanel worktreePath="/ws/wt" />);
+    expect(screen.getByText('hi')).toBeTruthy();
+    expect(screen.getByText('Done while you were away')).toBeTruthy();
+    await user.type(screen.getByTestId('input-chat-prompt'), 'next');
+    await user.click(screen.getByTestId('btn-chat-send'));
+    expect(chatSendMock).toHaveBeenCalledWith({ sessionId: 'session-1', prompt: 'next' });
+  });
+
+  it('stops the agent when its worktree is removed, even one still starting', async () => {
+    chatStartMock.mockResolvedValue({ sessionId: 'session-1', configOptions: [] });
+    await sendChatMessage('/ws/wt', 'hi');
+    closeChat('/ws/wt');
     expect(chatStopMock).toHaveBeenCalledWith('session-1');
+
+    let finishStart: (value: unknown) => void = () => undefined;
+    chatStartMock.mockReturnValue(new Promise(resolve => { finishStart = resolve; }));
+    const sending = sendChatMessage('/ws/wt', 'again');
+    closeChat('/ws/wt');
+    finishStart({ sessionId: 'session-2', configOptions: [] });
+    await sending;
+    expect(chatStopMock).toHaveBeenCalledWith('session-2');
   });
 });

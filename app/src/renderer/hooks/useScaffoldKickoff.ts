@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { api } from "../api.js";
 import { consumePendingScaffold } from "../pending-scaffold.js";
+import { sendChatMessage } from "../stores/chat-store.js";
 import { useWorkspaceStore } from "../stores/workspace-store.js";
 import type { AgentRosterEntry, WorktreeInfo } from "@sproutgit/types";
 import type { ToastFn } from "../toast-context.js";
@@ -21,16 +22,13 @@ export function useScaffoldKickoff(params: {
   toast: ToastFn;
 }) {
   const { activeWorktree, agentConfig, workspacePath, toast } = params;
-  const [chatAutoPrompt, setChatAutoPrompt] = useState<string | undefined>(
-    undefined,
-  );
 
   useEffect(() => {
     if (!activeWorktree || !agentConfig) return;
     const prompt = consumePendingScaffold(workspacePath);
     if (!prompt) return;
     if (agentConfig.mode === "integrated") {
-      setChatAutoPrompt(prompt);
+      void sendChatMessage(activeWorktree.path, prompt);
       useWorkspaceStore.setState({ activeTab: "chat" });
       return;
     }
@@ -56,6 +54,4 @@ export function useScaffoldKickoff(params: {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeWorktree, agentConfig, workspacePath]);
-
-  return chatAutoPrompt;
 }

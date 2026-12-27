@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
@@ -268,6 +268,25 @@ describe('local hook CRUD — reused as-is by the MCP write tools (see mcp-bridg
     toggleLocalHook({ workspacePath, id: 'local:Install deps', enabled: false });
     const { hooks } = readHooksFile(localHooksFilePath(workspacePath));
     expect(hooks[0]?.enabled).toBe(false);
+  });
+});
+
+describe('an unreadable local-hooks.json', () => {
+  it('is reported, and never overwritten by an edit', () => {
+    const workspacePath = mkdtempSync(join(tmpdir(), 'sg-hooks-broken-'));
+    const configDb = openConfigDb(join(workspacePath, 'config.db'));
+    try {
+      writeLocalHooksFile(workspacePath, [LOCAL_HOOK]);
+      const broken = '{ "version": 1, "hooks": [ oops';
+      writeFileSync(localHooksFilePath(workspacePath), broken);
+
+      expect(getEffectiveHooks(workspacePath, null, configDb).localFileError).toBeTruthy();
+      expect(() => createLocalHook(localHookInput({ workspacePath, name: 'New' }))).toThrow(/can't be read/);
+      expect(readFileSync(localHooksFilePath(workspacePath), 'utf8')).toBe(broken);
+    } finally {
+      configDb.close();
+      rmSync(workspacePath, { recursive: true, force: true });
+    }
   });
 });
 

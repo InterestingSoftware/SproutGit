@@ -34,8 +34,22 @@ export function baseGitOptions(options: Partial<SimpleGitOptions> = {}): Partial
 }
 
 /**
+ * How long git may stay silent before it's killed. Commands that talk to a
+ * remote or run the user's own git hooks get far longer: a type check or test
+ * run in `pre-commit` can easily print nothing for a minute.
+ */
+const DEFAULT_SILENCE_MS = 60_000;
+const SLOW_SILENCE_MS = 10 * 60_000;
+
+export type GitForPathOptions = {
+  /** The command contacts a remote or can run git hooks, so allow long silences. */
+  slow?: boolean;
+  /** Keep output byte-for-byte, for patches and file contents where whitespace matters. */
+  verbatim?: boolean;
+};
+
+/**
  * Returns a `simple-git` instance scoped to a directory with safe options.
- * All operations timeout after 60 s to prevent hanging on network calls.
  * In development, all git commands are logged to the console with timing via
  * the simple-git outputHandler.
  *
@@ -44,17 +58,17 @@ export function baseGitOptions(options: Partial<SimpleGitOptions> = {}): Partial
  * against `cwd` is still running, regardless of which higher-level function
  * (status, commit, diff, worktree list, ...) issued it.
  */
-export function gitForPath(cwd: string): SimpleGit {
+export function gitForPath(cwd: string, { slow = false, verbatim = false }: GitForPathOptions = {}): SimpleGit {
   const git = simpleGit(baseGitOptions({
     baseDir: cwd,
     binary: 'git',
     maxConcurrentProcesses: 6,
-    trimmed: true,
-    timeout: { block: 60_000 },
+    trimmed: !verbatim,
+    timeout: { block: slow ? SLOW_SILENCE_MS : DEFAULT_SILENCE_MS },
     // simple-git 4 warns on (and its next major blocks) `git config` writes to
     // keys outside its known-safe list. These are the keys the worktree layout
     // code (`worktrees.ts`, `convert.ts`) legitimately writes.
-    allowConfig: ['extensions.worktreeConfig', 'core.bare', 'core.worktree'],
+    allowConfig: ['extensions.worktreeConfig', 'core.bare', 'core.worktree', 'remote.*.fetch'],
   }));
 
   if (IS_DEV) {

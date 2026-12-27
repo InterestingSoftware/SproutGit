@@ -23,6 +23,7 @@ export async function getCommitGraph(
 
   const args = [
     'log',
+    '--exclude=refs/stash',
     '--all',
     '--topo-order',
     `--format=${GRAPH_FORMAT}`,
@@ -45,7 +46,7 @@ export async function getCommitGraph(
  */
 export async function countCommits(repoPath: string): Promise<number> {
   const git = gitForPath(repoPath);
-  const raw = await git.raw(['rev-list', '--all', '--count']);
+  const raw = await git.raw(['rev-list', '--exclude=refs/stash', '--all', '--count']);
   return parseInt(raw.trim(), 10);
 }
 
@@ -55,6 +56,11 @@ export async function countCommits(repoPath: string): Promise<number> {
  */
 export async function getRecentCommitSubjects(repoPath: string, count = 10): Promise<string[]> {
   const git = gitForPath(repoPath);
+  try {
+    await git.raw(['rev-parse', '--verify', 'HEAD']);
+  } catch {
+    return []; // No commits yet.
+  }
   const raw = await git.raw(['log', `--max-count=${count}`, '--format=%s']);
   return raw.trim().split('\n').filter(Boolean);
 }

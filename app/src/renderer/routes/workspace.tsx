@@ -77,6 +77,22 @@ type WorkspaceSearch = { path: string };
 // ── Workspace view ────────────────────────────────────────────────────────────
 
 function WorkspaceView() {
+  const navigate = useNavigate();
+  const { path: workspacePath } = useSearch({ from: workspaceRoute.id });
+  const { data: status, isPending } = useWorkspaceStatus(workspacePath);
+  const needsImport = status?.needsImport ?? false;
+
+  // Importing restructures the folder, so it only happens when the user asks:
+  // the home screen explains it and offers the ways to do it.
+  useEffect(() => {
+    if (needsImport) void navigate({ to: "/", search: { importPath: workspacePath }, replace: true });
+  }, [needsImport, workspacePath, navigate]);
+
+  // Mounting the workspace writes to its folder, so find out what it is first.
+  if (needsImport || (workspacePath && isPending)) {
+    return <div className="flex h-full items-center justify-center"><Spinner /></div>;
+  }
+
   return (
     <ContextMenuProvider>
       <WorkspaceInner />
@@ -119,7 +135,7 @@ function WorkspaceInner() {
 
   // ── Coding agent ──────────────────────────────────────────────────────
   const { agentConfig, agentConfigured } = useAgentConfig();
-  const chatAutoPrompt = useScaffoldKickoff({
+  useScaffoldKickoff({
     activeWorktree,
     agentConfig,
     workspacePath,
@@ -769,14 +785,15 @@ function WorkspaceInner() {
                   {/* Staging tab */}
                   {activeTab === "staging" && activeWorktree && (
                     <StagingPanel
+                      key={activeWorktree.path}
                       worktreePath={activeWorktree.path}
                       branch={activeWorktree.branch ?? null}
                       refreshSignal={stagingRefresh}
                       getStatus={(p) => api.getStatus(p)}
                       stageFiles={(p, paths) => api.stageFiles(p, paths)}
                       unstageFiles={(p, paths) => api.unstageFiles(p, paths)}
-                      stageHunk={(p, filePath, hunkIndex, lineIndices) => api.stageHunk(p, filePath, hunkIndex, lineIndices)}
-                      unstageHunk={(p, filePath, hunkIndex, lineIndices) => api.unstageHunk(p, filePath, hunkIndex, lineIndices)}
+                      stageHunk={(p, filePath, hunkIndex, lineIndices, expected) => api.stageHunk(p, filePath, hunkIndex, lineIndices, expected)}
+                      unstageHunk={(p, filePath, hunkIndex, lineIndices, expected) => api.unstageHunk(p, filePath, hunkIndex, lineIndices, expected)}
                       createCommit={(p, msg) => api.createCommit(p, msg)}
                       getDiff={(p, staged, file) =>
                         staged
@@ -794,11 +811,10 @@ function WorkspaceInner() {
                       }}
                       listStashes={p => api.listStashes(p)}
                       createStash={(p, message) => api.createStash(p, message)}
-                      applyStash={(p, ref) => api.applyStash(p, ref)}
-                      popStash={(p, ref) => api.popStash(p, ref)}
-                      dropStash={(p, ref) => api.dropStash(p, ref)}
+                      applyStash={(p, hash) => api.applyStash(p, hash)}
+                      popStash={(p, hash) => api.popStash(p, hash)}
+                      dropStash={(p, hash) => api.dropStash(p, hash)}
                       onCommit={() => {
-                        toast("Committed", "success");
                         setStagingRefresh((n) => n + 1);
                         void qc.invalidateQueries({
                           queryKey: qk.commits(gitRepoPath),
@@ -869,12 +885,7 @@ function WorkspaceInner() {
                   {activeTab === "chat" &&
                     activeWorktree &&
                     agentConfig?.mode === "integrated" && (
-                      <ChatPanel
-                        worktreePath={activeWorktree.path}
-                        {...(chatAutoPrompt
-                          ? { autoPrompt: chatAutoPrompt }
-                          : {})}
-                      />
+                      <ChatPanel worktreePath={activeWorktree.path} />
                     )}
 
                   {/* Files tab */}
@@ -1013,6 +1024,8 @@ function WorkspaceInner() {
         runHookTarget={runHookTarget}
         onCloseRunHookModal={() => setRunHookTarget(null)}
         deleteTarget={deleteTarget}
+        deleteChangeCount={deleteTarget ? (worktreeChangeCounts[deleteTarget.path] ?? 0) : 0}
+        deleteHealth={deleteTarget ? (worktreeHealth[deleteTarget.path] ?? null) : null}
         deleteLoading={deleteWorktreeMutation.isPending}
         onConfirmDelete={(wt) => void doDeleteWorktree(wt)}
         onCancelDelete={() => setDeleteTarget(null)}

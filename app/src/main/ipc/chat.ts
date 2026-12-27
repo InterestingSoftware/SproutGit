@@ -23,6 +23,7 @@ import {
   methods,
   type ClientApp,
   type ClientConnection,
+  type NewSessionResponse,
   type RequestPermissionOutcome,
   type RequestPermissionResponse,
   type SetSessionConfigOptionRequest,
@@ -32,13 +33,14 @@ import { IPC } from '@sproutgit/types';
 import type { AgentRosterEntry, ChatConfigOption, ChatStreamEvent } from '@sproutgit/types';
 import type { ConfigDb } from '@sproutgit/database';
 import { getAgentRoster, resolveRosterAgent } from '@sproutgit/database';
+import { canonicalize, isPathWithin } from '@sproutgit/paths';
 import { handle } from './handle.js';
 import { log } from '../telemetry.js';
 import { attentionTracker } from './session-attention.js';
 import { FINISHED_ENTRY_TTL_MS } from '../attention-tracker.js';
 import { translateSessionUpdate, translatePermissionRequest, toChatConfigOptions, type TurnState } from './chat-acp-events.js';
 import { getAcpLaunchSpecForAgent } from './agents.js';
-import { describeEarlyStop, openAcpSession, spawnAcpAgent } from './acp-agent.js';
+import { describeEarlyStop, describeSignInError, openAcpSession, spawnAcpAgent, type AcpAgentProcess } from './acp-agent.js';
 
 type ChatSession = {
   id: string;
@@ -58,6 +60,9 @@ type ChatSession = {
 
 /** How long an agent gets to end a turn the user stopped before its process is killed. */
 const CANCEL_GRACE_MS = 10_000;
+
+/** How long an agent gets to start. Generous, because some download themselves on first run. */
+const START_TIMEOUT_MS = 120_000;
 
 const sessions = new Map<string, ChatSession>();
 const sessionWindows = new Map<string, BrowserWindow>();
@@ -104,6 +109,23 @@ function createClientApp(getSession: () => ChatSession): ClientApp {
     }));
 }
 
+/** `openAcpSession()` with a time limit and a readable message for the usual ways it fails. */
+async function openChatSession(agent: AgentRosterEntry, proc: AcpAgentProcess, connection: ClientConnection, worktreePath: string): Promise<NewSessionResponse> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      openAcpSession(proc, connection, worktreePath),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${agent.name} didn't start within ${START_TIMEOUT_MS / 1000} seconds.`)), START_TIMEOUT_MS);
+      }),
+    ]);
+  } catch (err) {
+    throw describeSignInError(agent, err);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Starts the configured agent in ACP mode (see acp-agent.ts) and wires its lifecycle to the chat session. */
 async function spawnAcpSession(agent: AgentRosterEntry, worktreePath: string, userDataPath: string): Promise<ChatSession> {
   const proc = await spawnAcpAgent(agent, worktreePath, userDataPath);
@@ -124,6 +146,7 @@ async function spawnAcpSession(agent: AgentRosterEntry, worktreePath: string, us
   };
 
   child.on('exit', code => {
+    if (!sessions.has(session.id)) return; // Never got as far as a session, or already stopped.
     const win = sessionWindows.get(session.id);
     if (win && !win.isDestroyed()) win.webContents.send(IPC.EVENT_CHAT_EXIT, { sessionId: session.id, exitCode: code ?? -1 });
     if (code === 0 || code === null) attentionTracker.setFinished(session.id, 'chat', session.worktreePath);
@@ -133,7 +156,14 @@ async function spawnAcpSession(agent: AgentRosterEntry, worktreePath: string, us
     sessionWindows.delete(session.id);
   });
 
-  const newSessionResponse = await openAcpSession(proc, connection, worktreePath);
+  let newSessionResponse: NewSessionResponse;
+  try {
+    newSessionResponse = await openChatSession(agent, proc, connection, worktreePath);
+  } catch (err) {
+    // Nothing else holds on to this process yet, so it would keep running unseen.
+    child.kill();
+    throw err;
+  }
   session.acpSessionId = newSessionResponse.sessionId;
   session.configOptions = toChatConfigOptions(newSessionResponse.configOptions);
 
@@ -172,6 +202,29 @@ async function runTurn(session: ChatSession, prompt: string): Promise<void> {
   }
 }
 
+function stopChatSession(sessionId: string): void {
+  const session = sessions.get(sessionId);
+  if (session) {
+    cancelPendingPermissions(session);
+    if (session.acpSessionId) void session.connection.agent.notify(methods.agent.session.cancel, { sessionId: session.acpSessionId }).catch(() => undefined);
+    try { session.child.kill(); } catch { /* already exited */ }
+  }
+  attentionTracker.remove(sessionId);
+  sessions.delete(sessionId);
+  sessionWindows.delete(sessionId);
+}
+
+/** Stops every chat agent working in `path` or below it, for when that folder is about to go away. */
+export function stopChatsUnder(path: string): void {
+  const root = canonicalize(path);
+  for (const session of [...sessions.values()]) {
+    if (!isPathWithin(canonicalize(session.worktreePath), root)) continue;
+    const win = sessionWindows.get(session.id);
+    if (win && !win.isDestroyed()) win.webContents.send(IPC.EVENT_CHAT_EXIT, { sessionId: session.id, exitCode: -1 });
+    stopChatSession(session.id);
+  }
+}
+
 export function registerChatHandlers(configDb: ConfigDb, userDataPath: string): void {
   handle(IPC.CHAT_START, async (_e, args: { worktreePath: string; initialPrompt?: string; agentId?: string }) => {
     const roster = getAgentRoster(configDb);
@@ -186,7 +239,10 @@ export function registerChatHandlers(configDb: ConfigDb, userDataPath: string): 
     const session = await spawnAcpSession(agent, args.worktreePath, userDataPath);
     sessions.set(session.id, session);
     const win = BrowserWindow.fromWebContents(_e.sender);
-    if (win) sessionWindows.set(session.id, win);
+    if (win) {
+      sessionWindows.set(session.id, win);
+      win.once('closed', () => stopChatSession(session.id));
+    }
     attentionTracker.setAwaitingInput(session.id, 'chat', session.worktreePath);
 
     if (args.initialPrompt) void runTurn(session, args.initialPrompt);
@@ -232,15 +288,5 @@ export function registerChatHandlers(configDb: ConfigDb, userDataPath: string): 
     void session.connection.agent.notify(methods.agent.session.cancel, { sessionId: session.acpSessionId }).catch(() => undefined);
   });
 
-  handle(IPC.CHAT_STOP, (_e, sessionId: string) => {
-    const session = sessions.get(sessionId);
-    if (session) {
-      cancelPendingPermissions(session);
-      if (session.acpSessionId) void session.connection.agent.notify(methods.agent.session.cancel, { sessionId: session.acpSessionId }).catch(() => undefined);
-      try { session.child.kill(); } catch { /* already exited */ }
-    }
-    attentionTracker.remove(sessionId);
-    sessions.delete(sessionId);
-    sessionWindows.delete(sessionId);
-  });
+  handle(IPC.CHAT_STOP, (_e, sessionId: string) => stopChatSession(sessionId));
 }

@@ -22,6 +22,7 @@ import { createManagedWorktree, createFirstManagedWorktree, deleteManagedWorktre
 import type { CreateWorktreeResult, WorktreeDeleteResult } from '@sproutgit/types';
 import type { ConfigDb } from '@sproutgit/database';
 import { runTriggerHooks } from './ipc/hooks.js';
+import { stopChatsUnder } from './ipc/chat.js';
 import { setWorktreeMeta } from './ipc/workspace.js';
 import { manager } from './ipc/terminal.js';
 
@@ -129,9 +130,10 @@ export async function removeWorktreeWithHooks(
     }, win, configDb);
   }
 
-  // Stale PTY sessions pointing at a directory that's about to be deleted
+  // Stale PTY and chat sessions pointing at a directory that's about to be deleted
   // should never linger, regardless of who triggered the removal.
   manager.closeForPath(match.path);
+  stopChatsUnder(match.path);
 
   // Same external-worktree carve-out as the branch-deletion guard above: an
   // external worktree lives outside managedWorktreesPath by definition, so

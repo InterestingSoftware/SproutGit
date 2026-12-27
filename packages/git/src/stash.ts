@@ -1,4 +1,5 @@
 import { type StashEntry, type StashListResult } from '@sproutgit/types';
+import type { SimpleGit } from 'simple-git';
 import { gitForPath } from './client.js';
 
 /**
@@ -18,9 +19,8 @@ export async function createStash(worktreePath: string, message?: string): Promi
 
 /**
  * Lists all stashes for the worktree, newest first (matching `git stash list`
- * order). `entry.ref` (e.g. `stash@{0}`) is what apply/pop/drop expect —
- * it's derived from list position since simple-git's `stashList()` returns
- * plain log entries with no ref field of their own.
+ * order). `entry.ref` (e.g. `stash@{0}`) is for display; apply/pop/drop take
+ * `entry.hash`, since positions move.
  */
 export async function listStashes(worktreePath: string): Promise<StashListResult> {
   const git = gitForPath(worktreePath);
@@ -38,26 +38,38 @@ export async function listStashes(worktreePath: string): Promise<StashListResult
 }
 
 /**
- * Applies a stash without removing it from the stash list.
+ * Turns a stash's commit hash into its current `stash@{n}`. Every worktree
+ * shares one stash list, so positions shift whenever any of them stashes, and
+ * a position read earlier can point at someone else's work.
  */
-export async function applyStash(worktreePath: string, ref: string): Promise<void> {
+async function resolveStashRef(git: SimpleGit, hash: string): Promise<string> {
+  const hashes = (await git.raw(['stash', 'list', '--format=%H'])).split('\n').map(line => line.trim());
+  const index = hashes.indexOf(hash);
+  if (index === -1) throw new Error('That stash no longer exists.');
+  return `stash@{${index}}`;
+}
+
+/**
+ * Applies a stash, identified by its commit hash, without removing it from the stash list.
+ */
+export async function applyStash(worktreePath: string, hash: string): Promise<void> {
   const git = gitForPath(worktreePath);
-  await git.stash(['apply', ref]);
+  await git.stash(['apply', await resolveStashRef(git, hash)]);
 }
 
 /**
  * Applies a stash and removes it from the stash list if the apply succeeds.
  * (If it conflicts, git leaves the stash entry in place — same as the CLI.)
  */
-export async function popStash(worktreePath: string, ref: string): Promise<void> {
+export async function popStash(worktreePath: string, hash: string): Promise<void> {
   const git = gitForPath(worktreePath);
-  await git.stash(['pop', ref]);
+  await git.stash(['pop', await resolveStashRef(git, hash)]);
 }
 
 /**
  * Deletes a stash entry without applying it.
  */
-export async function dropStash(worktreePath: string, ref: string): Promise<void> {
+export async function dropStash(worktreePath: string, hash: string): Promise<void> {
   const git = gitForPath(worktreePath);
-  await git.stash(['drop', ref]);
+  await git.stash(['drop', await resolveStashRef(git, hash)]);
 }

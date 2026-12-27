@@ -72,7 +72,7 @@ describe('stash', () => {
     writeFileSync(join(repoPath, 'README.md'), '# Test Repo\napplied\n');
     await createStash(repoPath, 'to apply');
 
-    await applyStash(repoPath, 'stash@{0}');
+    await applyStash(repoPath, (await listStashes(repoPath)).stashes[0]!.hash);
 
     const content = execSync('cat README.md', { cwd: repoPath }).toString();
     expect(content).toContain('applied');
@@ -85,7 +85,7 @@ describe('stash', () => {
     writeFileSync(join(repoPath, 'README.md'), '# Test Repo\npopped\n');
     await createStash(repoPath, 'to pop');
 
-    await popStash(repoPath, 'stash@{0}');
+    await popStash(repoPath, (await listStashes(repoPath)).stashes[0]!.hash);
 
     const content = execSync('cat README.md', { cwd: repoPath }).toString();
     expect(content).toContain('popped');
@@ -98,7 +98,7 @@ describe('stash', () => {
     writeFileSync(join(repoPath, 'README.md'), '# Test Repo\ndropped\n');
     await createStash(repoPath, 'to drop');
 
-    await dropStash(repoPath, 'stash@{0}');
+    await dropStash(repoPath, (await listStashes(repoPath)).stashes[0]!.hash);
 
     const result = await listStashes(repoPath);
     expect(result.stashes).toEqual([]);
@@ -118,7 +118,7 @@ describe('stash', () => {
     const result = await listStashes(repoPath);
     expect(result.stashes).toHaveLength(1);
 
-    await popStash(repoPath, 'stash@{0}');
+    await popStash(repoPath, (await listStashes(repoPath)).stashes[0]!.hash);
     const content = execSync('cat untracked.txt', { cwd: repoPath }).toString();
     expect(content).toBe('new file\n');
   });
@@ -136,5 +136,20 @@ describe('stash', () => {
     expect(result.stashes[0]?.message).toContain('second stash');
     expect(result.stashes[1]?.ref).toBe('stash@{1}');
     expect(result.stashes[1]?.message).toContain('first stash');
+  });
+
+  it('acts on the stash that was picked, even after its position changed', async () => {
+    writeFileSync(join(repoPath, 'README.md'), 'mine\n');
+    await createStash(repoPath, 'mine');
+    const { hash } = (await listStashes(repoPath)).stashes[0]!;
+    writeFileSync(join(repoPath, 'README.md'), 'another worktree\n');
+    await createStash(repoPath, 'newer');
+
+    await dropStash(repoPath, hash);
+
+    const { stashes } = await listStashes(repoPath);
+    expect(stashes).toHaveLength(1);
+    expect(stashes[0]?.message).toContain('newer');
+    await expect(popStash(repoPath, hash)).rejects.toThrow(/no longer exists/);
   });
 });

@@ -1,8 +1,8 @@
 import { execSync } from 'child_process';
-import { mkdtempSync } from 'fs';
+import { mkdtempSync, readdirSync } from 'fs';
 import { tmpdir } from 'os';
 import { join, basename } from 'path';
-import { closeAndCleanup, monitorErrors } from '../helpers.js';
+import { closeAndCleanup, gotoHash, monitorErrors } from '../helpers.js';
 
 /**
  * Import workflow: open the import dialog, type a repo path, submit, and verify
@@ -54,6 +54,22 @@ describe('import workflow', () => {
       await expect(
         $(`//*[@data-testid="recent-project" and contains(.,'${repoName}')]`)
       ).toBeDisplayed();
+      await assertNoErrors();
+    } finally {
+      await closeAndCleanup(repoDir);
+    }
+  });
+
+  it('offers to import a plain repo that is opened as a workspace, and changes nothing first', async () => {
+    const assertNoErrors = monitorErrors();
+    const repoDir = mkdtempSync(join(tmpdir(), 'sg-open-plain-'));
+    try {
+      execSync('git init', { cwd: repoDir });
+
+      await gotoHash(`/workspace?path=${encodeURIComponent(repoDir)}`);
+      await expect($('[data-testid="import-dialog"]')).toBeDisplayed();
+      await expect($('[data-testid="import-dialog"] input')).toHaveValue(repoDir);
+      expect(readdirSync(repoDir)).toEqual(['.git']);
       await assertNoErrors();
     } finally {
       await closeAndCleanup(repoDir);

@@ -71,11 +71,15 @@ if (process.env['NODE_ENV'] === 'development') {
 }
 
 // Tracks the "primary" window for app-level concerns that need exactly one
-// target: flushing paths queued from `open-file` before any window existed,
+// target: opening paths from `open-file`,
 // and the startup update check. Multiple windows can be open at once (see
 // `openNewWindow`) — this only ever points at one of them, falling back to
 // another still-open window if it's closed.
 let mainWindow: BrowserWindow | null = null;
+
+/** Workspaces the OS asked to open while no window was ready. The next window to load opens them. */
+const pendingOpenPaths: string[] = [];
+
 function getMainWindow(): BrowserWindow | null { return mainWindow; }
 
 // Registered before the window exists so startup crashes are still logged
@@ -200,6 +204,8 @@ function createWindow(): BrowserWindow {
     } else {
       win.show();
     }
+    // Open anything the OS asked for while no window was ready.
+    for (const path of pendingOpenPaths.splice(0)) win.webContents.send(IPC.EVENT_OPEN_WORKSPACE, path);
   });
 
   // Notify the renderer when the window maximize state changes so the
@@ -214,7 +220,7 @@ function createWindow(): BrowserWindow {
 
   // Open external links in the system browser, not in the app.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url);
+    if (/^https?:/i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
 
@@ -251,17 +257,17 @@ function openNewWindow(): void {
 // button/shortcut work on Windows/Linux too, where there's no application menu.
 ipcMain.handle(IPC.SYSTEM_NEW_WINDOW, () => { openNewWindow(); });
 
-// Queue paths received via open-file before the window is ready.
-const pendingOpenPaths: string[] = [];
-
 // macOS: opened via Dock "Open Recent" or by the OS passing a file/folder.
 app.on('open-file', (event, filePath) => {
   event.preventDefault();
-  if (mainWindow?.webContents) {
+  if (mainWindow && !mainWindow.webContents.isLoading()) {
     mainWindow.webContents.send(IPC.EVENT_OPEN_WORKSPACE, filePath);
-  } else {
-    pendingOpenPaths.push(filePath);
+    return;
   }
+  pendingOpenPaths.push(filePath);
+  // On macOS the app keeps running with every window closed. During startup
+  // `configDb` isn't open yet, and the first window is about to be created.
+  if (!mainWindow && configDb) mainWindow = createWindow();
 });
 
 app.whenReady().then(() => {
@@ -350,11 +356,6 @@ app.whenReady().then(() => {
     if (!isE2EMode) {
       startUpdateCheck();
     }
-    // Flush any paths that arrived before the window was ready.
-    for (const p of pendingOpenPaths) {
-      mainWindow?.webContents.send(IPC.EVENT_OPEN_WORKSPACE, p);
-    }
-    pendingOpenPaths.length = 0;
   });
 
   app.on('activate', () => {

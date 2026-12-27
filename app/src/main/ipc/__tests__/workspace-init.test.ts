@@ -12,12 +12,14 @@ vi.mock('electron', () => ({
 }));
 vi.mock('../../telemetry.js', () => ({ log: { error: vi.fn(), info: vi.fn(), warn: vi.fn() } }));
 
-const { convertToBareWithWorktreeMock, initBareRepoMock, cloneBareRepoMock } = vi.hoisted(() => ({
+const { assertConvertibleMock, convertToBareWithWorktreeMock, initBareRepoMock, cloneBareRepoMock } = vi.hoisted(() => ({
+  assertConvertibleMock: vi.fn(),
   convertToBareWithWorktreeMock: vi.fn(),
   initBareRepoMock: vi.fn(),
   cloneBareRepoMock: vi.fn(),
 }));
 vi.mock('@sproutgit/git', () => ({
+  assertConvertible: (...a: unknown[]) => assertConvertibleMock(...a),
   convertToBareWithWorktree: (...a: unknown[]) => convertToBareWithWorktreeMock(...a),
   initBareRepo: (...a: unknown[]) => initBareRepoMock(...a),
   cloneBareRepo: (...a: unknown[]) => cloneBareRepoMock(...a),
@@ -33,10 +35,14 @@ import { registerWorkspaceInitHandlers } from '../workspace-init.js';
 type Handler = (event: unknown, ...args: unknown[]) => Promise<WorkspaceStatus>;
 
 function getInspectHandler(): Handler {
+  return getHandler(IPC.WORKSPACE_INSPECT);
+}
+
+function getHandler(channel: string): Handler {
   handleMock.mockClear();
   registerWorkspaceInitHandlers();
-  const call = handleMock.mock.calls.find(c => c[0] === IPC.WORKSPACE_INSPECT);
-  if (!call) throw new Error('WORKSPACE_INSPECT handler was not registered');
+  const call = handleMock.mock.calls.find(c => c[0] === channel);
+  if (!call) throw new Error('Handler was not registered');
   return call[1] as Handler;
 }
 
@@ -92,6 +98,7 @@ describe('inspectWorkspace / migrateLegacyLayoutIfNeeded routing', () => {
 
   it('converts a pre-existing imported-in-place layout (workspacePath/.git) on first inspect', async () => {
     mkdirSync(join(workspacePath, '.git'), { recursive: true });
+    mkdirSync(join(workspacePath, '.sproutgit', 'metadata'), { recursive: true });
     convertToBareWithWorktreeMock.mockImplementation(async (_source: string, barePath: string) => {
       mkdirSync(barePath, { recursive: true });
       return { branch: 'master', worktreePath: join(workspacePath, '.sproutgit', 'worktrees', 'master') };
@@ -117,11 +124,47 @@ describe('inspectWorkspace / migrateLegacyLayoutIfNeeded routing', () => {
 
   it('propagates a conversion error (e.g. dirty working tree) instead of swallowing it', async () => {
     mkdirSync(join(workspacePath, '.git'), { recursive: true });
+    mkdirSync(join(workspacePath, '.sproutgit', 'metadata'), { recursive: true });
     convertToBareWithWorktreeMock.mockRejectedValue(new Error('Cannot convert: it has uncommitted changes.'));
 
     const inspect = getInspectHandler();
     await expect(inspect({}, workspacePath)).rejects.toThrow(/uncommitted changes/);
     // Nothing should have been created on a failed conversion.
     expect(existsSync(join(workspacePath, '.sproutgit', 'root'))).toBe(false);
+  });
+
+  it('leaves a plain Git repository alone and says it needs importing', async () => {
+    mkdirSync(join(workspacePath, '.git'), { recursive: true });
+
+    const status = await getInspectHandler()({}, workspacePath);
+
+    expect(status.needsImport).toBe(true);
+    expect(convertToBareWithWorktreeMock).not.toHaveBeenCalled();
+    expect(existsSync(join(workspacePath, '.sproutgit'))).toBe(false);
+  });
+
+  it('moves nothing when the repository cannot be imported', async () => {
+    const source = join(workspacePath, 'repo');
+    mkdirSync(join(source, '.git'), { recursive: true });
+    assertConvertibleMock.mockRejectedValueOnce(new Error('it has uncommitted changes'));
+
+    await expect(getHandler(IPC.WORKSPACE_IMPORT)({}, { sourceRepoPath: source, mode: 'move', workspacePath: join(workspacePath, 'moved') }))
+      .rejects.toThrow(/uncommitted changes/);
+    expect(existsSync(source)).toBe(true);
+    expect(existsSync(join(workspacePath, 'moved'))).toBe(false);
+  });
+
+  it('cleans up after a failed clone, but keeps what was there before', async () => {
+    cloneBareRepoMock.mockRejectedValue(new Error('not found'));
+    const create = getHandler(IPC.WORKSPACE_CREATE);
+    const fresh = join(workspacePath, 'fresh');
+
+    await expect(create({}, { workspacePath: fresh, repoUrl: 'x' })).rejects.toThrow('not found');
+    expect(existsSync(fresh)).toBe(false);
+
+    mkdirSync(join(fresh, 'mine'), { recursive: true });
+    await expect(create({}, { workspacePath: fresh, repoUrl: 'x' })).rejects.toThrow('not found');
+    expect(existsSync(join(fresh, 'mine'))).toBe(true);
+    expect(existsSync(join(fresh, '.sproutgit'))).toBe(false);
   });
 });
