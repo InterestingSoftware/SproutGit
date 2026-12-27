@@ -142,10 +142,7 @@ export function NewWorktreeDialog({ open, workspacePath, gitRepoPath, managedWor
               >Managed</button>
               <button
                 type="button"
-                onClick={() => {
-                  setBranchType('persistent');
-                  if (!branchName.trim()) setBranchName(branchFrom === 'HEAD' ? 'main' : branchFrom);
-                }}
+                onClick={() => setBranchType('persistent')}
                 className={`rounded px-2.5 py-1 transition-colors ${isPersistent ? 'bg-(--sg-primary) text-white' : 'text-(--sg-text-dim) hover:text-(--sg-text)'}`}
                 data-testid="btn-branch-type-persistent"
               >Persistent</button>
