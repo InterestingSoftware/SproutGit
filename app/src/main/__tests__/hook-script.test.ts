@@ -46,8 +46,9 @@ describe.each(['bash', 'zsh'] as const)('buildHookInput in %s', shell => {
   });
 
   it.skipIf(process.platform === 'win32' || !installed(shell))('keeps running after a failure', async () => {
-    const { output } = await run(shell, 'false\necho "still $((40 + 2))"');
-    expect(output).toContain('still 42');
+    // Check the exit code, because the terminal's last output can be lost when the shell exits.
+    const { exitCode, output } = await run(shell, 'false\nexit 5');
+    expect(exitCode, output).toBe(5);
   });
 });
 
