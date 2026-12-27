@@ -10,7 +10,7 @@
  *   ("New from idea", commit messages): it starts the agent, runs a single
  *   turn, returns the text, and stops the process.
  */
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { Readable, Writable } from 'node:stream';
 import {
   client,
@@ -23,6 +23,7 @@ import {
   type StopReason,
 } from '@agentclientprotocol/sdk';
 import type { AgentRosterEntry } from '@sproutgit/types';
+import { spawnCommand, stopCommand } from '../run-command.js';
 import { getAcpLaunchSpecForAgent } from './agents.js';
 import { acpBinMissingMessage, resolveAcpAdapterBin } from './acp-adapters.js';
 import { resolveCommandPath } from './tool-test-helpers.js';
@@ -40,7 +41,7 @@ export type AcpAgentProcess = {
   exited: Promise<never>;
 };
 
-/** Resolves and spawns `agent`'s ACP mode. The caller owns the returned process and must kill it. */
+/** Resolves and spawns `agent`'s ACP mode. The caller owns the returned process and must end it with stopCommand(). */
 export async function spawnAcpAgent(agent: AgentRosterEntry, cwd: string, userDataPath: string): Promise<AcpAgentProcess> {
   const spec = getAcpLaunchSpecForAgent(agent);
   if (!spec) throw new Error('The configured agent does not support Agent Client Protocol (ACP) mode.');
@@ -54,11 +55,7 @@ export async function spawnAcpAgent(agent: AgentRosterEntry, cwd: string, userDa
 
   // spawn() itself can throw synchronously for a bad binary on some
   // platforms; that rejects this call like any other startup failure.
-  const child = spawn(resolvedBin, spec.args, {
-    cwd,
-    env: { ...process.env, ...agent.env },
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
+  const child = spawnCommand(resolvedBin, spec.args, { cwd, env: { ...process.env, ...agent.env } });
 
   let stderrBuf = '';
   child.stderr.on('data', d => { stderrBuf += String(d); });
@@ -171,6 +168,6 @@ export async function runAgentPrompt(args: {
     throw describeSignInError(args.agent, err);
   } finally {
     clearTimeout(timer);
-    try { proc.child.kill(); } catch { /* already exited */ }
+    stopCommand(proc.child);
   }
 }

@@ -4,13 +4,14 @@
  * a real scenario — not `<cmd> --version` — and reports back a resolved
  * command plus truncated output so the row can show more than pass/fail.
  */
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import type { ToolTestResult } from "@sproutgit/types";
 import { shellPathReady } from "../shell-path.js";
+import { spawnCommand, stopCommand } from "../run-command.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -76,7 +77,12 @@ export async function resolveCommandPath(cmd: string): Promise<string | null> {
   await shellPathReady();
   try {
     const { stdout } = await execFileAsync(whichCmd, [trimmed]);
-    const resolved = stdout.trim().split("\n")[0]?.trim() || null;
+    const found = stdout.split("\n").map((line) => line.trim()).filter(Boolean);
+    // npm installs a Unix shell script next to each .cmd, and `where` lists it first.
+    const startable = process.platform === "win32"
+      ? found.find((path) => /\.(com|exe|bat|cmd)$/i.test(path))
+      : undefined;
+    const resolved = startable ?? found[0];
     if (resolved) return resolved;
   } catch {
     // fall through to the bundle-path fallback below
@@ -188,13 +194,14 @@ export function spawnAndConfirmLaunch(args: {
     let settled = false;
     let stdout = "";
     let stderr = "";
-    let child: ReturnType<typeof spawn>;
+    let child: ReturnType<typeof spawnCommand>;
     try {
-      child = spawn(bin, spawnArgs, {
+      child = spawnCommand(bin, spawnArgs, {
         cwd: cwd ?? process.cwd(),
         env: { ...process.env, ...env },
-        stdio: ["ignore", "pipe", "pipe"],
       });
+      child.stdin.on("error", () => undefined); // it may exit without reading stdin
+      child.stdin.end();
     } catch (err) {
       resolve({
         ok: false,
@@ -253,21 +260,13 @@ export function spawnAndConfirmLaunch(args: {
       if (!settled && child.pid) {
         finish({ ok: true, stdout, stderr });
         // Best-effort: don't leave a spawned editor/diff/merge tool as a test artifact.
-        try {
-          child.kill();
-        } catch {
-          /* already exited */
-        }
+        stopCommand(child);
       }
     }, confirmAliveMs);
 
     const hardTimer = setTimeout(() => {
       if (!settled) {
-        try {
-          child.kill();
-        } catch {
-          /* already exited */
-        }
+        stopCommand(child);
         finish({
           ok: false,
           stdout,

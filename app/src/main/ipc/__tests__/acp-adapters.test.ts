@@ -2,38 +2,41 @@ import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { PassThrough } from 'node:stream';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-const { resolveCommandPathMock, spawnMock, execFileMock, getAppPathMock } = vi.hoisted(() => ({
+const { resolveCommandPathMock, spawnMock, runCommandMock, getAppPathMock } = vi.hoisted(() => ({
   resolveCommandPathMock: vi.fn(),
   spawnMock: vi.fn(),
-  execFileMock: vi.fn(),
+  runCommandMock: vi.fn(),
   getAppPathMock: vi.fn(),
 }));
 vi.mock('../tool-test-helpers.js', () => ({ resolveCommandPath: resolveCommandPathMock }));
 vi.mock('electron', () => ({ app: { getAppPath: getAppPathMock } }));
-vi.mock('node:child_process', () => ({ spawn: spawnMock, execFile: execFileMock }));
+vi.mock('../../run-command.js', () => ({ spawnCommand: spawnMock, runCommand: runCommandMock }));
 vi.mock('../../telemetry.js', () => ({ log: { error: vi.fn(), info: vi.fn(), warn: vi.fn() } }));
 
 import { acpAdapterInstallDir, findAcpAdapter, getLatestAdapterVersion, installAcpAdapter, isNewerVersion, resolveAcpAdapterBin } from '../acp-adapters.js';
 import type { AcpPresetInfo } from '../agents.js';
 
-/** A minimal fake child_process.ChildProcess: stdout/stderr emitters plus exit/error events. */
+/** A minimal fake child_process.ChildProcess: stdio plus exit/error events. */
 function fakeChild() {
-  const child = new EventEmitter() as EventEmitter & { stdout: EventEmitter; stderr: EventEmitter };
+  const child = new EventEmitter() as EventEmitter & { stdin: PassThrough; stdout: EventEmitter; stderr: EventEmitter };
+  child.stdin = new PassThrough();
   child.stdout = new EventEmitter();
   child.stderr = new EventEmitter();
   return child;
 }
 
-type ExecFileCallback = (err: Error | null, result?: { stdout: string; stderr: string }) => void;
+/** Makes every runCommand call print `stdout`, or fail if it's an Error. */
+function runCommandReturns(stdout: string | Error) {
+  if (stdout instanceof Error) runCommandMock.mockRejectedValue(stdout);
+  else runCommandMock.mockResolvedValue({ stdout, stderr: '' });
+}
 
-/** Makes every execFile call print `stdout`, or fail if it's an Error. */
-function execFileReturns(stdout: string | Error) {
-  execFileMock.mockImplementation((_bin: string, _args: string[], _opts: unknown, cb: ExecFileCallback) => {
-    if (stdout instanceof Error) cb(stdout);
-    else cb(null, { stdout, stderr: '' });
-  });
+/** The file npm creates in .bin that this platform can start. */
+function binFile(bin: string): string {
+  return process.platform === 'win32' ? `${bin}.cmd` : bin;
 }
 
 /** Lays out `<root>/node_modules` as npm does, and returns the .bin path. */
@@ -44,7 +47,7 @@ function installFakeAdapter(root: string, npmPackage: string, bin: string, versi
   writeFileSync(join(pkgDir, 'dist', 'index.js'), '');
   const binDir = join(root, 'node_modules', '.bin');
   mkdirSync(binDir, { recursive: true });
-  const binPath = join(binDir, bin);
+  const binPath = join(binDir, binFile(bin));
   writeFileSync(binPath, '');
   return binPath;
 }
@@ -72,7 +75,7 @@ describe('resolveAcpAdapterBin', () => {
     resolveCommandPathMock.mockResolvedValue(null);
     const binDir = join(acpAdapterInstallDir(userDataPath, spec.npmPackage!), 'node_modules', '.bin');
     mkdirSync(binDir, { recursive: true });
-    const binPath = join(binDir, 'claude-agent-acp');
+    const binPath = join(binDir, binFile('claude-agent-acp'));
     writeFileSync(binPath, '#!/usr/bin/env node\n');
 
     expect(await resolveAcpAdapterBin(userDataPath, spec)).toBe(binPath);
@@ -97,8 +100,8 @@ describe('findAcpAdapter', () => {
 
   beforeEach(() => {
     resolveCommandPathMock.mockReset();
-    execFileMock.mockReset();
-    execFileReturns(new Error('no --version'));
+    runCommandMock.mockReset();
+    runCommandReturns(new Error('no --version'));
     userDataPath = mkdtempSync(join(tmpdir(), 'sg-acp-find-'));
     globalRoot = mkdtempSync(join(tmpdir(), 'sg-acp-global-'));
   });
@@ -137,7 +140,7 @@ describe('findAcpAdapter', () => {
     const shim = join(globalRoot, 'claude-agent-acp');
     writeFileSync(shim, '');
     resolveCommandPathMock.mockResolvedValue(shim);
-    execFileReturns(stdout);
+    runCommandReturns(stdout);
     expect(await findAcpAdapter(userDataPath, spec)).toEqual({ binPath: shim, version: '0.119.0' });
   });
 });
@@ -157,30 +160,30 @@ describe('getLatestAdapterVersion', () => {
   beforeEach(() => {
     resolveCommandPathMock.mockReset();
     resolveCommandPathMock.mockResolvedValue('/usr/local/bin/npm');
-    execFileMock.mockReset();
+    runCommandMock.mockReset();
   });
 
   it("asks npm for the latest version, and reuses the answer until told to check again", async () => {
-    execFileReturns('1.0.0\n');
+    runCommandReturns('1.0.0\n');
     expect(await getLatestAdapterVersion('pkg-cached')).toBe('1.0.0');
-    expect(execFileMock.mock.calls[0]![1]).toEqual(expect.arrayContaining(['view', 'pkg-cached@latest', 'version']));
+    expect(runCommandMock.mock.calls[0]![1]).toEqual(expect.arrayContaining(['view', 'pkg-cached@latest', 'version']));
 
-    execFileReturns('1.0.1\n');
+    runCommandReturns('1.0.1\n');
     expect(await getLatestAdapterVersion('pkg-cached')).toBe('1.0.0');
     expect(await getLatestAdapterVersion('pkg-cached', true)).toBe('1.0.1');
   });
 
   it('returns null when npm fails, and tries again next time', async () => {
-    execFileReturns(new Error('ENOTFOUND registry.npmjs.org'));
+    runCommandReturns(new Error('ENOTFOUND registry.npmjs.org'));
     expect(await getLatestAdapterVersion('pkg-offline')).toBeNull();
-    execFileReturns('1.0.0\n');
+    runCommandReturns('1.0.0\n');
     expect(await getLatestAdapterVersion('pkg-offline')).toBe('1.0.0');
   });
 
   it('returns null without npm', async () => {
     resolveCommandPathMock.mockResolvedValue(null);
     expect(await getLatestAdapterVersion('pkg-no-npm')).toBeNull();
-    expect(execFileMock).not.toHaveBeenCalled();
+    expect(runCommandMock).not.toHaveBeenCalled();
   });
 });
 
@@ -191,8 +194,8 @@ describe('installAcpAdapter', () => {
   beforeEach(() => {
     resolveCommandPathMock.mockReset();
     spawnMock.mockReset();
-    execFileMock.mockReset();
-    execFileReturns(new Error('offline'));
+    runCommandMock.mockReset();
+    runCommandReturns(new Error('offline'));
     getAppPathMock.mockReset();
     userDataPath = mkdtempSync(join(tmpdir(), 'sg-acp-install-'));
     appRoot = mkdtempSync(join(tmpdir(), 'sg-acp-approot-'));
@@ -207,7 +210,7 @@ describe('installAcpAdapter', () => {
   it('installs the latest version on npm', async () => {
     writeFileSync(join(appRoot, 'package.json'), JSON.stringify({ dependencies: { 'pkg-install': '1.0.0' } }));
     resolveCommandPathMock.mockResolvedValue('/usr/local/bin/npm');
-    execFileReturns('1.0.2\n');
+    runCommandReturns('1.0.2\n');
     const child = fakeChild();
     spawnMock.mockReturnValue(child);
 
