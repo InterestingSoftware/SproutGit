@@ -49,6 +49,7 @@ import {
   type ReadHooksFileResult,
 } from '../hooks-file.js';
 import { isHookTrusted, trustHook } from '../hooks-trust.js';
+import { buildPowershellLaunch } from '../powershell-hook.js';
 import { log } from '../telemetry.js';
 import { handle } from './handle.js';
 
@@ -352,6 +353,10 @@ async function runResolvedHook(hook: WorkspaceHook, args: RunHookArgs, win: Brow
   // Resolve the shell enum to a full binary path so node-pty can find it
   // even when Electron's PATH doesn't include the shell's install directory.
   const shellBin = await resolveShellToPath(hookShell);
+  // Typing a script into PowerShell hangs on macOS and Linux, so start it with the script there.
+  const launch = process.platform !== 'win32' && (hookShell === 'pwsh' || hookShell === 'powershell')
+    ? buildPowershellLaunch(hook.script, hook.keepOpenOnCompletion ?? false)
+    : null;
 
   return new Promise<HookRunOutcome>(resolve => {
     let id: string;
@@ -359,7 +364,8 @@ async function runResolvedHook(hook: WorkspaceHook, args: RunHookArgs, win: Brow
       id = manager.spawn({
         cwd,
         shell: shellBin,
-        env,
+        args: launch?.args ?? [],
+        env: { ...env, ...launch?.env },
         label: hook.name,
       });
     } catch (spawnErr) {
@@ -395,13 +401,13 @@ async function runResolvedHook(hook: WorkspaceHook, args: RunHookArgs, win: Brow
     // This runs commands in the visible terminal as if the user typed them,
     // avoids any temp-file execution-policy issues, and keeps everything
     // inside the in-app terminal pane.
-    const scriptLines = hook.script.split('\n').map(l => l.trimEnd());
+    const scriptLines = launch ? [] : hook.script.split('\n').map(l => l.trimEnd());
     for (const line of scriptLines) {
       manager.write(id, line + '\r');
     }
     // Close the shell after the last command so the PTY exits and we receive
     // the final exit code via onExit — unless keepOpen is requested.
-    if (!hook.keepOpenOnCompletion) {
+    if (!launch && !hook.keepOpenOnCompletion) {
       const exitCmd = hookShell === 'pwsh' || hookShell === 'powershell'
         ? 'exit $LASTEXITCODE'
         : 'exit $?';
