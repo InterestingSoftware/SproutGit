@@ -320,7 +320,7 @@ export function registerTools(server: McpServer, context: McpServerContext): voi
     'remove_worktree',
     {
       title: 'Remove worktree',
-      description: 'Removes a managed worktree, optionally deleting its branch. Disabled by default pending a permission-gate setting.',
+      description: 'Removes a managed worktree, optionally deleting its branch. Persistent branches are always kept. Disabled by default pending a permission-gate setting.',
       inputSchema: {
         worktreePath: z.string().describe('Absolute path of the worktree to remove, as returned by list_worktrees.'),
         deleteBranch: z.boolean().default(false).describe('Also delete the worktree\'s branch. Requires branchName.'),

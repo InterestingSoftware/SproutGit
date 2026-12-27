@@ -9,6 +9,7 @@ import { worktreeMetadata } from '@sproutgit/database/schema/workspace';
 const { runTriggerHooksMock } = vi.hoisted(() => ({ runTriggerHooksMock: vi.fn().mockResolvedValue(undefined) }));
 vi.mock('../ipc/hooks.js', () => ({ runTriggerHooks: runTriggerHooksMock }));
 
+import { listWorktrees } from '@sproutgit/git';
 import { manager } from '../ipc/terminal.js';
 import { createWorktreeWithHooks, removeWorktreeWithHooks } from '../worktree-lifecycle.js';
 
@@ -188,6 +189,26 @@ describe('worktree-lifecycle', () => {
         });
       } finally {
         closeForPathSpy.mockRestore();
+      }
+    });
+
+    it('keeps a persistent branch, still marked as persistent when it is opened again', async () => {
+      const params = { workspacePath: repoPath, rootRepoPath: repoPath, managedWorktreesPath, fromRef: 'HEAD', newBranch: 'team/Next.v2' };
+      const { worktreePath } = await createWorktreeWithHooks({ ...params, persistent: true }, NO_WINDOW, FAKE_CONFIG_DB);
+      const remove = () => removeWorktreeWithHooks({ ...params, worktreePath, deleteBranch: true, branchName: params.newBranch }, NO_WINDOW, FAKE_CONFIG_DB);
+
+      expect((await remove()).branchSha).toBeNull();
+      await createWorktreeWithHooks(params, NO_WINDOW, FAKE_CONFIG_DB);
+      const { worktrees } = await listWorktrees(repoPath, managedWorktreesPath);
+      expect(worktrees.find(wt => wt.branch === params.newBranch)?.isPersistent).toBe(true);
+    });
+
+    it('keeps release branches, and deletes other branches', async () => {
+      for (const [newBranch, kept] of [['release/1.0', true], ['task', false]] as const) {
+        const params = { workspacePath: repoPath, rootRepoPath: repoPath, managedWorktreesPath, fromRef: 'HEAD', newBranch };
+        const { worktreePath } = await createWorktreeWithHooks(params, NO_WINDOW, FAKE_CONFIG_DB);
+        const { branchSha } = await removeWorktreeWithHooks({ ...params, worktreePath, deleteBranch: true, branchName: newBranch }, NO_WINDOW, FAKE_CONFIG_DB);
+        expect(branchSha === null).toBe(kept);
       }
     });
 

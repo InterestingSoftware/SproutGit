@@ -32,6 +32,8 @@ export type CreateWorktreeWithHooksParams = {
   managedWorktreesPath: string;
   fromRef: string;
   newBranch: string;
+  /** Keep the branch when the worktree is removed later. */
+  persistent?: boolean;
   /** The worktree the caller was "in" when starting the operation, if any — used as before-hook context and recorded as SPROUTGIT_INITIATING_WORKTREE. */
   initiatingWorktreePath?: string | null;
   issueRef?: string | null;
@@ -63,7 +65,7 @@ export async function createWorktreeWithHooks(
 
   const result = params.orphan
     ? await createFirstManagedWorktree(params.rootRepoPath, params.managedWorktreesPath, params.newBranch)
-    : await createManagedWorktree(params.rootRepoPath, params.managedWorktreesPath, params.fromRef, params.newBranch);
+    : await createManagedWorktree(params.rootRepoPath, params.managedWorktreesPath, params.fromRef, params.newBranch, params.persistent);
 
   if (params.issueRef) {
     setWorktreeMeta({
@@ -115,8 +117,10 @@ export async function removeWorktreeWithHooks(
     throw new Error('Refusing to remove: path is not a registered worktree of this repository.');
   }
   // Defense in depth: never delete the branch of an external worktree, even
-  // if the caller asked for it — an external tool owns that branch.
-  const deleteBranch = params.deleteBranch && !match.isExternal;
+  // if the caller asked for it — an external tool owns that branch. The same
+  // goes for a branch the user chose to keep, and for any branch other than
+  // the worktree's own.
+  const deleteBranch = params.deleteBranch && !match.isExternal && !match.isPersistent && params.branchName === match.branch;
 
   const win = getWindow();
   const initiatingWorktreePath = params.initiatingWorktreePath ?? null;

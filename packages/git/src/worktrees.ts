@@ -4,6 +4,7 @@ import {
   type CreateWorktreeResult,
   type WorktreeDeleteResult,
   validateBranchName,
+  isLongLivedBranchName,
 } from '@sproutgit/types';
 import { canonicalize, isPathWithin } from '@sproutgit/paths';
 import { normalize } from 'node:path';
@@ -37,8 +38,20 @@ export async function listWorktrees(
       if (!isTransientWorktreeListError(error)) throw error;
       raw = await gitForPath(repoPath).raw(['worktree', 'list', '--porcelain']);
     }
-    return { repoPath, worktrees: parseWorktreePorcelain(raw, repoPath, managedWorktreesPath) };
+    const persistent = await listPersistentBranches(repoPath);
+    return { repoPath, worktrees: parseWorktreePorcelain(raw, repoPath, persistent, managedWorktreesPath) };
   });
+}
+
+/**
+ * Branches the user chose to keep. The choice is a `branch.<name>` setting in
+ * the repo's own config, so it outlives the worktree, and Git moves or drops
+ * it when the branch is renamed or deleted.
+ */
+async function listPersistentBranches(repoPath: string): Promise<Set<string>> {
+  // Finding none exits with 1 but no error output, which simple-git lets through.
+  const keys = await gitForPath(repoPath).raw(['config', '--null', '--name-only', '--get-regexp', '^branch\\..*\\.sproutgitpersistent$']);
+  return new Set(keys.split('\0').filter(Boolean).map(key => key.slice('branch.'.length, key.lastIndexOf('.'))));
 }
 
 /**
@@ -101,12 +114,15 @@ async function trackMatchingOriginBranch(rootRepoPath: string, branch: string): 
  * Normally creates the branch from `fromRef`. If the branch already exists it
  * is checked out as it is, and `fromRef` isn't used. In a repo with no commits
  * there is nothing to branch from, so the worktree starts an unborn branch.
+ *
+ * `persistent` marks the branch as one to keep when its worktree is removed.
  */
 export async function createManagedWorktree(
   rootRepoPath: string,
   managedWorktreesPath: string,
   fromRef: string,
-  newBranch: string
+  newBranch: string,
+  persistent = false
 ): Promise<CreateWorktreeResult> {
   const branchError = validateBranchName(newBranch);
   if (branchError) {
@@ -137,6 +153,7 @@ export async function createManagedWorktree(
       const isLocalCopy = fromRef.endsWith(`/${newBranch}`) && await refExists(rootRepoPath, `refs/remotes/${fromRef}`);
       await git.raw(['worktree', 'add', isLocalCopy ? '--track' : '--no-track', '-b', newBranch, worktreePath, fromRef]);
     }
+    if (persistent) await git.raw(['config', `branch.${newBranch}.sproutgitPersistent`, 'true']);
     await disableBareForWorktree(rootRepoPath, worktreePath);
     // normalize() ensures consistent path separators on all platforms so the
     // returned path matches what listWorktrees() returns (which also normalizes).
@@ -345,6 +362,7 @@ export function classifyIsExternal(
 function parseWorktreePorcelain(
   raw: string,
   repoPath: string,
+  persistentBranches: Set<string>,
   managedWorktreesPath?: string
 ): WorktreeInfo[] {
   const worktrees: WorktreeInfo[] = [];
@@ -365,14 +383,15 @@ function parseWorktreePorcelain(
 
     const path = normalize(pathLine.replace('worktree ', '').trim());
 
+    const branch = branchLine ? branchLine.replace('branch refs/heads/', '').trim() : null;
+
     worktrees.push({
       path,
       head: headLine ? headLine.replace('HEAD ', '').trim() : null,
-      branch: branchLine
-        ? branchLine.replace('branch refs/heads/', '').trim()
-        : null,
+      branch,
       detached,
       isExternal: classifyIsExternal(path, repoPath, managedWorktreesPath),
+      isPersistent: branch !== null && (isLongLivedBranchName(branch) || persistentBranches.has(branch)),
     });
   }
 

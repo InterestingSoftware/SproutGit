@@ -31,8 +31,8 @@ export function DeleteWorktreeDialog({ target, changeCount, health, loading, onC
 
   if (!target) return <dialog ref={dialogRef} />;
 
-  // The branch goes with the worktree, except when an external tool owns it.
-  const deletesBranch = !!target.branch && !target.isExternal;
+  // The branch goes with the worktree, unless it's persistent or an external tool owns it.
+  const deletesBranch = !!target.branch && !target.isExternal && !target.isPersistent;
   const unpushed = deletesBranch ? (health?.ahead ?? 0) : 0;
   const label = target.branch ?? target.path.split('/').pop() ?? target.path;
 
@@ -62,6 +62,11 @@ export function DeleteWorktreeDialog({ target, changeCount, health, loading, onC
         {deletesBranch && (
           <p className="text-xs text-(--sg-text-dim) m-0">
             You can undo this straight afterwards, which brings back the branch and its commits but not uncommitted changes.
+          </p>
+        )}
+        {target.isPersistent && !target.isExternal && (
+          <p className="text-xs text-(--sg-text-dim) m-0" data-testid="delete-worktree-keeps-branch">
+            The branch <strong>"{target.branch}"</strong> is persistent, so it and its commits are kept.
           </p>
         )}
         {target.isExternal && (

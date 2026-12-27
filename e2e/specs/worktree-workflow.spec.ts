@@ -1,3 +1,5 @@
+import { execSync } from 'child_process';
+import { join } from 'path';
 import { gotoHash, createTestRepo, closeAndCleanup, monitorErrors, waitForToast } from '../helpers.js';
 
 /**
@@ -100,6 +102,30 @@ describe('worktree workflow', () => {
     await expect(
       $('[data-testid="worktree-item"][data-branch="feature/undo-me"]')
     ).toBeDisplayed();
+    await assertNoErrors();
+  });
+
+  it('keeps the branch of a persistent worktree when it is removed', async () => {
+    const assertNoErrors = monitorErrors();
+    await importAndNavigate(testRepo);
+
+    await $('[data-testid="btn-open-create-worktree"]').click();
+    await $('[data-testid="btn-branch-type-persistent"]').click();
+    await $('[data-testid="input-new-branch"]').setValue('integration');
+    await $('[data-testid="btn-create-worktree"]').click();
+    const item = $('[data-testid="worktree-item"][data-branch="integration"]');
+    await expect(item).toHaveText(/Persistent/);
+
+    await browser.execute(() => {
+      const row = document.querySelector('[data-testid="worktree-item"][data-branch="integration"]');
+      (row?.parentElement?.querySelector('[data-testid="btn-delete-worktree"]') as HTMLElement).click();
+    });
+    await expect($('[data-testid="delete-worktree-keeps-branch"]')).toBeDisplayed();
+    await $('[data-testid="btn-confirm-delete-worktree"]').click();
+    await expect(item).not.toExist();
+
+    const root = join(testRepo, '.sproutgit', 'root');
+    expect(execSync('git branch --list integration', { cwd: root }).toString().trim()).toBe('integration');
     await assertNoErrors();
   });
 });

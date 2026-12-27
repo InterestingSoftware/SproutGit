@@ -63,7 +63,7 @@ already filled in, and paste it into that client's own config file.
 | `get_worktree_diff` | Returns the unified diff of a worktree's working tree (staged + unstaged) against `HEAD`, optionally scoped to one file. |
 | `report_session_done` | Tells SproutGit the agent finished a session of work in a worktree, with an optional summary — shown to the user as a toast in that workspace. |
 | `create_worktree` | Creates a new managed worktree from a ref. |
-| `remove_worktree` | Removes a managed worktree, optionally deleting its branch. |
+| `remove_worktree` | Removes a managed worktree, optionally deleting its branch. Persistent branches are always kept. |
 | `list_hooks` | Lists effective [hooks](/docs/guides/writing-hooks/) (local + repo, merged) for a worktree, with source, trigger, enabled, and trusted state. |
 | `list_hook_runs` | Reads the hook-run audit log for a worktree, most recent first — useful for diagnosing why a worktree didn't get set up correctly. |
 | `create_local_hook` / `update_local_hook` / `delete_local_hook` / `toggle_local_hook` | Create, edit, delete, or enable/disable a **local** hook (`.sproutgit/local-hooks.json`, this machine only). |
