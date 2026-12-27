@@ -78,11 +78,16 @@ describe('splitCommand', () => {
   });
 });
 
-describe('spawnAndConfirmLaunch', () => {
+describe('spawnAndConfirmLaunch', { timeout: 20_000 }, () => {
+  // For processes that exit by themselves. A busy CI runner can need longer than
+  // the default 700ms just to start one, and it would then count as still open.
+  const waitForExit = { confirmAliveMs: 15_000, timeoutMs: 16_000 };
+
   it('resolves ok:true with stdout captured for a process that exits 0', async () => {
     const result = await spawnAndConfirmLaunch({
       bin: process.execPath,
       args: ['-e', "process.stdout.write('hello-from-child'); process.exit(0);"],
+      ...waitForExit,
     });
     expect(result.ok).toBe(true);
     expect(result.exitCode).toBe(0);
@@ -94,6 +99,7 @@ describe('spawnAndConfirmLaunch', () => {
     const result = await spawnAndConfirmLaunch({
       bin: process.execPath,
       args: ['-e', "process.stderr.write('boom'); process.exit(3);"],
+      ...waitForExit,
     });
     expect(result.ok).toBe(false);
     expect(result.exitCode).toBe(3);
