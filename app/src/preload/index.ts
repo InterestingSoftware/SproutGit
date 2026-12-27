@@ -118,6 +118,7 @@ const api = {
     managedWorktreesPath: string;
     fromRef: string;
     newBranch: string;
+    persistent?: boolean;
     initiatingWorktreePath?: string | null;
     issueRef?: string | null;
     issueTitle?: string | null;

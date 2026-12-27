@@ -283,10 +283,6 @@ type Props = {
 const iconBtn =
   "inline-flex items-center justify-center p-1.5 bg-transparent border-none cursor-pointer text-(--sg-text-faint) rounded-[4px] transition-colors hover:text-(--sg-text) hover:bg-(--sg-surface-raised) disabled:opacity-40 disabled:cursor-not-allowed";
 
-function isPersistentBranch(branch: string | null) {
-  return /^(main|master|develop|release\/.+)$/.test(branch ?? "");
-}
-
 function tildify(p: string, home: string) {
   if (home && p.startsWith(home)) return "~" + p.slice(home.length);
   return p;
@@ -449,12 +445,8 @@ export function WorktreeSidebar({
   const rootPath = workspaceStatus?.rootPath ?? "";
   const nonRootWorktrees = worktrees.filter((wt) => wt.path !== rootPath);
   const underManaged = nonRootWorktrees.filter((wt) => !wt.isExternal);
-  const persistentWorktrees = underManaged.filter((wt) =>
-    isPersistentBranch(wt.branch),
-  );
-  const taskWorktrees = underManaged.filter(
-    (wt) => !isPersistentBranch(wt.branch),
-  );
+  const persistentWorktrees = underManaged.filter((wt) => wt.isPersistent);
+  const taskWorktrees = underManaged.filter((wt) => !wt.isPersistent);
   const externalWorktrees = nonRootWorktrees.filter((wt) => wt.isExternal);
 
   // Flat sorted inventory — managed → persistent → external, alpha within section
@@ -462,7 +454,7 @@ export function WorktreeSidebar({
   if (
     creatingWorktree &&
     pendingCreationBranch &&
-    !taskWorktrees.some((wt) => wt.branch === pendingCreationBranch)
+    !underManaged.some((wt) => wt.branch === pendingCreationBranch)
   ) {
     inventoryRows.push({
       wt: {
@@ -471,6 +463,7 @@ export function WorktreeSidebar({
         head: null,
         detached: false,
         isExternal: false,
+        isPersistent: false,
       },
       typeLabel: "Managed",
       section: "managed",
@@ -495,9 +488,7 @@ export function WorktreeSidebar({
 
   // Show the active worktree summary only when the active worktree is not the root
   const activeIsRoot = !activeWorktree || activeWorktree.path === rootPath;
-  const activeIsPersistent = activeWorktree
-    ? isPersistentBranch(activeWorktree.branch)
-    : false;
+  const activeIsPersistent = activeWorktree?.isPersistent ?? false;
   const activeDirty = activeWorktree
     ? (worktreeChangeCounts[activeWorktree.path] ?? 0)
     : 0;

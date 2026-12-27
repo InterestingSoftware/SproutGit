@@ -57,6 +57,7 @@ export function registerGitHandlers(configDb: ConfigDb): void {
     managedWorktreesPath: string;
     fromRef: string;
     newBranch: string;
+    persistent?: boolean;
     initiatingWorktreePath?: string | null;
     issueRef?: string | null;
     issueTitle?: string | null;

@@ -41,6 +41,17 @@ Every worktree in the sidebar has its own:
   switched to, switched away from, or removed. See
   [Hooks & the trust model](/docs/concepts/hooks-and-trust/).
 
+## Managed and persistent branches
+
+When you create a worktree, you choose what happens to its branch later:
+
+- **Managed** — a short-lived branch for one task. Removing the worktree
+  deletes the branch too.
+- **Persistent** — a long-lived branch. Removing the worktree keeps the
+  branch, so you can open it again whenever you like.
+
+`main`, `master`, `develop` and `release/…` branches are always persistent.
+
 ## Managed vs. externally-managed worktrees
 
 Worktrees SproutGit itself created live under `.sproutgit/worktrees/` (see

@@ -1,7 +1,7 @@
 import { api } from '../../api.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Spinner, Autocomplete, matchIssueRef } from '@sproutgit/ui';
-import { validateBranchName, type RefInfo, type IssueTrackerPattern, type ProviderIssue } from '@sproutgit/types';
+import { validateBranchName, isLongLivedBranchName, type RefInfo, type IssueTrackerPattern, type ProviderIssue } from '@sproutgit/types';
 import { useWorkspaceStore } from '../../stores/workspace-store.js';
 import { primaryBtn, secondaryBtn, fieldLabel, fieldInput } from './dialog-classes.js';
 
@@ -26,6 +26,8 @@ export function NewWorktreeDialog({ open, workspacePath, gitRepoPath, managedWor
   const [branchName, setBranchName] = useState('');
   const [branchFrom, setBranchFrom] = useState('HEAD');
   const [branchType, setBranchType] = useState<'managed' | 'persistent'>('managed');
+  // main, release/… and the like are always kept, whichever type is picked.
+  const isPersistent = branchType === 'persistent' || isLongLivedBranchName(branchName.trim());
   const [creating, setCreating] = useState(false);
   const [branchNameError, setBranchNameError] = useState<string | null>(null);
 
@@ -98,6 +100,7 @@ export function NewWorktreeDialog({ open, workspacePath, gitRepoPath, managedWor
         managedWorktreesPath,
         fromRef: branchFrom || 'HEAD',
         newBranch: trimmedBranch,
+        persistent: isPersistent,
         initiatingWorktreePath,
         issueRef: effectiveIssueRef,
         issueTitle: issuePreview?.title ?? null,
@@ -135,21 +138,19 @@ export function NewWorktreeDialog({ open, workspacePath, gitRepoPath, managedWor
               <button
                 type="button"
                 onClick={() => setBranchType('managed')}
-                className={`rounded px-2.5 py-1 transition-colors ${branchType === 'managed' ? 'bg-(--sg-primary) text-white' : 'text-(--sg-text-dim) hover:text-(--sg-text)'}`}
+                className={`rounded px-2.5 py-1 transition-colors ${!isPersistent ? 'bg-(--sg-primary) text-white' : 'text-(--sg-text-dim) hover:text-(--sg-text)'}`}
               >Managed</button>
               <button
                 type="button"
-                onClick={() => {
-                  setBranchType('persistent');
-                  if (!branchName.trim()) setBranchName(branchFrom === 'HEAD' ? 'main' : branchFrom);
-                }}
-                className={`rounded px-2.5 py-1 transition-colors ${branchType === 'persistent' ? 'bg-(--sg-primary) text-white' : 'text-(--sg-text-dim) hover:text-(--sg-text)'}`}
+                onClick={() => setBranchType('persistent')}
+                className={`rounded px-2.5 py-1 transition-colors ${isPersistent ? 'bg-(--sg-primary) text-white' : 'text-(--sg-text-dim) hover:text-(--sg-text)'}`}
+                data-testid="btn-branch-type-persistent"
               >Persistent</button>
             </div>
             <p className="text-[11px] text-(--sg-text-dim) m-0 mt-0.5">
-              {branchType === 'managed'
-                ? 'Short-lived branch for one task — eligible for cleanup once merged.'
-                : 'Long-lived branch kept alongside others — never auto-deleted.'}
+              {isPersistent
+                ? 'Long-lived branch. Removing the worktree keeps the branch.'
+                : 'Short-lived branch for one task. Removing the worktree deletes the branch too.'}
             </p>
           </div>
           <label className="flex flex-col gap-1">
@@ -180,7 +181,7 @@ export function NewWorktreeDialog({ open, workspacePath, gitRepoPath, managedWor
               className={fieldInput}
               value={branchName}
               onChange={e => { setBranchName(e.target.value); setBranchNameError(null); }}
-              placeholder={branchType === 'managed' ? 'feature/my-task' : 'main'}
+              placeholder={isPersistent ? 'main' : 'feature/my-task'}
               required
               disabled={creating}
               spellCheck={false}
