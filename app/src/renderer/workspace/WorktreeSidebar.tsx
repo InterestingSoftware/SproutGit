@@ -454,7 +454,7 @@ export function WorktreeSidebar({
   if (
     creatingWorktree &&
     pendingCreationBranch &&
-    !taskWorktrees.some((wt) => wt.branch === pendingCreationBranch)
+    !underManaged.some((wt) => wt.branch === pendingCreationBranch)
   ) {
     inventoryRows.push({
       wt: {

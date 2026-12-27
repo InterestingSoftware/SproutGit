@@ -118,7 +118,7 @@ describe('worktree workflow', () => {
 
     await browser.execute(() => {
       const row = document.querySelector('[data-testid="worktree-item"][data-branch="integration"]');
-      (row?.parentElement?.querySelector('[data-testid="btn-delete-worktree"]') as HTMLElement).click();
+      row!.querySelector<HTMLElement>('[data-testid="btn-delete-worktree"]')!.click();
     });
     await expect($('[data-testid="delete-worktree-keeps-branch"]')).toBeDisplayed();
     await $('[data-testid="btn-confirm-delete-worktree"]').click();
