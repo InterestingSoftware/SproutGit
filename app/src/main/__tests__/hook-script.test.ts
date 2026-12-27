@@ -46,12 +46,13 @@ describe.each(['bash', 'zsh'] as const)('buildHookInput in %s', shell => {
   });
 
   it.skipIf(process.platform === 'win32' || !installed(shell))('keeps running after a failure', async () => {
-    const { output } = await run(shell, 'false\necho "still $((40 + 2))"');
-    expect(output).toContain('still 42');
+    // Check the exit code, because the terminal's last output can be lost when the shell exits.
+    const { exitCode, output } = await run(shell, 'false\nexit 5');
+    expect(exitCode, output).toBe(5);
   });
 });
 
 it('types a keep-open script as it is, so its shell never exits', () => {
   expect(buildHookInput('bash', 'false\necho ok', true)).toEqual({ lines: ['false', 'echo ok'], env: {} });
-  expect(buildHookInput('powershell', 'Get-Item nope', true)).toEqual({ lines: ['Get-Item nope'], env: {} });
+  if (process.platform === 'win32') expect(buildHookInput('powershell', 'Get-Item nope', true)).toEqual({ lines: ['Get-Item nope'], env: {} });
 });

@@ -366,6 +366,7 @@ async function runResolvedHook(hook: WorkspaceHook, args: RunHookArgs, win: Brow
       id = manager.spawn({
         cwd,
         shell: shellBin,
+        args: input.args ?? [],
         env: { ...env, ...input.env },
         label: hook.name,
       });
@@ -387,7 +388,8 @@ async function runResolvedHook(hook: WorkspaceHook, args: RunHookArgs, win: Brow
       keepOpenOnCompletion: hook.keepOpenOnCompletion ?? false,
     });
 
-    // Feed the hook script to the PTY's interactive shell. This keeps everything
+    // Feed the hook script to the PTY's interactive shell, unless it was started
+    // with the script (`input.args`). This keeps everything
     // inside the in-app terminal pane and avoids any temp-file execution-policy
     // issues. Unless keepOpen is set, the input ends by exiting the shell, so
     // that we receive the script's result via onExit.

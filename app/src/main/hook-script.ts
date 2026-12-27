@@ -1,8 +1,11 @@
 import type { WorkspaceHookShell } from '@sproutgit/types';
+import { buildPowershellLaunch } from './powershell-hook.js';
 
 export type HookInput = {
   /** Lines to type into the hook's interactive shell. */
   lines: string[];
+  /** Arguments to start the shell with. */
+  args?: string[];
   /** Extra environment variables the shell must be started with. */
   env: Record<string, string>;
 };
@@ -15,6 +18,9 @@ export type HookInput = {
  * still run after a failure, unless the script opts into `set -e` or similar.
  */
 export function buildHookInput(shell: WorkspaceHookShell, script: string, keepOpen: boolean): HookInput {
+  if ((shell === 'pwsh' || shell === 'powershell') && process.platform !== 'win32') {
+    return { lines: [], ...buildPowershellLaunch(script, keepOpen) };
+  }
   const lines = script.split('\n').map(line => line.trimEnd());
   // Nothing reads a keep-open hook's exit code, so leave the user's shell untouched.
   if (keepOpen) return { lines, env: {} };

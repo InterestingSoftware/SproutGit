@@ -4,7 +4,8 @@
   // packages/terminal/src/terminal-manager.ts, and `ldd` is the Linux system
   // tool e2e/wdio.conf.ts uses to check Electron's shared libs in CI — neither
   // is an npm package.
-  "ignoreBinaries": ["where", "ldd"],
+  // `pwsh` is the user's own PowerShell; tests that need it skip without it.
+  "ignoreBinaries": ["where", "ldd", "pwsh"],
   "ignoreDependencies": [
     // Native module only imported transitively via @sproutgit/terminal, but
     // electron-builder resolves native deps to rebuild/unpack from the app's
