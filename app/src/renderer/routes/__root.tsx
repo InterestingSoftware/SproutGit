@@ -1,6 +1,6 @@
 import { api } from '../api.js';
 import { createRootRoute, Outlet, useNavigate } from '@tanstack/react-router';
-import { ToastContainer, ErrorModal, type ToastData, type ToastAction, type ErrorModalData } from '@sproutgit/ui';
+import { HookProgressOverlay, ToastContainer, ErrorModal, type ToastData, type ToastAction, type ErrorModalData } from '@sproutgit/ui';
 import { useState, useEffect } from 'react';
 import { ToastContext, setGlobalToast } from '../toast-context.js';
 
@@ -84,6 +84,8 @@ function RootLayout() {
   return (
     <ToastContext.Provider value={addToast}>
       <Outlet />
+      {/* At the root so a hook's outcome still shows after leaving the workspace view. */}
+      <HookProgressOverlay subscribe={api.onHookProgress} />
       <ToastContainer toasts={toasts} onDismiss={dismiss} />
       {globalError && <ErrorModal error={globalError} onDismiss={() => setGlobalError(null)} />}
     </ToastContext.Provider>
