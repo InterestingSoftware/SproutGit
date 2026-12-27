@@ -40,6 +40,8 @@ describe.skipIf(!canRun)('buildPowershellLaunch', { timeout: 30_000 }, () => {
     ['handles a failure', 'if (-not (Test-Path nope)) { echo missing }\ntry { throw 1 } catch { echo caught }', 0],
     ['ends in a here-string', '$x = @"\nhi\n"@\necho $x', 0],
     ['imports a namespace', 'using namespace System.IO\n[Path]::GetFileName("/a/b")', 0],
+    ['checks a failure itself', 'sh -c "exit 7"\nif (-not $?) { exit 5 }', 5],
+    ['starts a background job', 'echo a &\necho ok', 0],
     ['exits on purpose', 'exit 3\necho no', 3],
     ['throws', "throw 'oops'\necho no", 1],
     ['has a syntax error', 'echo ok )', 1],

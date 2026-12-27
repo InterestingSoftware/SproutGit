@@ -5,19 +5,17 @@ export type PowershellLaunch = {
   env: Record<string, string>;
 };
 
-/**
- * Adds a check of `$?` after each top-level statement of the script, so that
- * any failure counts, not only the last. Works from the end of the script, so
- * that the positions of earlier statements stay valid.
- */
-const COUNT_FAILURES = [
-  '$SgFailed = 0; $LASTEXITCODE = 0; $__text = "$__sg"',
-  '$__ends = @($__sg.Ast.EndBlock.Statements | ForEach-Object { $_.Extent.EndOffset })',
-  '[array]::Reverse($__ends)',
-  'foreach ($__end in $__ends) { $__text = $__text.Insert($__end, '
-    + "'; if (-not $? -and -not $global:SgFailed) { $global:SgFailed = if ($global:LASTEXITCODE) { $global:LASTEXITCODE } else { 1 } }') }",
-  '$__sg = [scriptblock]::Create($__text)',
-].join('; ');
+const CHECK_FUNCTION = 'function global:__sg { [CmdletBinding()] param() '
+  + 'if (-not $global:?) { '
+  + 'if (-not $global:SgFailed) { $global:SgFailed = if ($global:LASTEXITCODE) { $global:LASTEXITCODE } else { 1 } }; '
+  // Leaves `$?` false, without showing an error, for scripts that check it themselves.
+  + "$ErrorActionPreference = 'Ignore'; $PSCmdlet.WriteError([Management.Automation.ErrorRecord]::new([Exception]::new('failed'), 'SgFailed', 0, $null)) } }";
+
+const ADD_CHECKS = '$__sg_block = $__sg.Ast.EndBlock; if ($__sg_block.Unnamed) { '
+  + '$__sg_text = $__sg.ToString() + "`n__sg"; '
+  + '$__sg_block.Statements | Select-Object -Skip 1 | Sort-Object { $_.Extent.StartOffset } -Descending '
+  + "| ForEach-Object { $__sg_text = $__sg_text.Insert($_.Extent.StartOffset, '__sg;') }; "
+  + '$__sg = [scriptblock]::Create($__sg_text) }';
 
 /**
  * Starts PowerShell with a hook script on macOS and Linux, instead of typing
@@ -29,6 +27,12 @@ const COUNT_FAILURES = [
  *
  * The script runs in the global scope, so a keep-open terminal still has its
  * variables afterwards.
+ *
+ * Otherwise, PowerShell exits with a non-zero code if any of the script's
+ * commands failed, not only the last one. PowerShell has no ERR trap, so a call
+ * to `__sg` before each top-level statement checks `$?` of the previous one. It
+ * goes on the same line to keep the line numbers in error messages. Inside a
+ * block, only the last command's result is visible.
  */
 export function buildPowershellLaunch(script: string, keepOpen: boolean): PowershellLaunch {
   const command = [
@@ -36,7 +40,10 @@ export function buildPowershellLaunch(script: string, keepOpen: boolean): Powers
     // Show what is about to run, as if it had been typed.
     'Write-Host $__sg',
     `try { $__sg = [scriptblock]::Create($__sg) } catch { Write-Host $_ -ForegroundColor Red; ${keepOpen ? '$__sg = {}' : 'exit 1'} }`,
-    ...(keepOpen ? ['. $__sg'] : [COUNT_FAILURES, '. $__sg', 'exit $SgFailed']),
+    // Nothing reads a keep-open hook's exit code, so leave its script untouched.
+    ...(keepOpen ? [] : [CHECK_FUNCTION, ADD_CHECKS, '$global:SgFailed = 0; $global:LASTEXITCODE = 0']),
+    '. $__sg',
+    ...(keepOpen ? [] : ['exit $global:SgFailed']),
   ].join('; ');
   return {
     args: [...(keepOpen ? ['-NoExit'] : []), '-Command', command],
