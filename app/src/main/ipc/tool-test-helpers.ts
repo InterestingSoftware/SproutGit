@@ -192,6 +192,8 @@ export function spawnAndConfirmLaunch(args: {
   } = args;
   return new Promise((resolve) => {
     let settled = false;
+    // On Windows a command that isn't found still has a pid, that of the cmd.exe that looked for it.
+    let started = true;
     let stdout = "";
     let stderr = "";
     let child: ReturnType<typeof spawnCommand>;
@@ -223,7 +225,7 @@ export function spawnAndConfirmLaunch(args: {
       settled = true;
       clearTimeout(aliveTimer);
       clearTimeout(hardTimer);
-      resolve(child.pid !== undefined ? { ...result, pid: child.pid } : result);
+      resolve(started && child.pid !== undefined ? { ...result, pid: child.pid } : result);
     };
 
     child.stdout?.on("data", (d) => {
@@ -234,6 +236,7 @@ export function spawnAndConfirmLaunch(args: {
     });
 
     child.once("error", (err) => {
+      started = false;
       finish({ ok: false, stdout, stderr, error: err.message });
     });
 
