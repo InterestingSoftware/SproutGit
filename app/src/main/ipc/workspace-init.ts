@@ -12,8 +12,8 @@ import { IPC } from '@sproutgit/types';
 import type { WorkspaceInitResult, WorkspaceStatus, ImportRepoMode } from '@sproutgit/types';
 import { mkdirSync, existsSync } from 'fs';
 import { join, dirname } from 'path';
-import { cp, mkdir, rename, rm } from 'fs/promises';
-import { initBareRepo, cloneBareRepo, convertToBareWithWorktree } from '@sproutgit/git';
+import { cp, mkdir, rename, rm, rmdir } from 'fs/promises';
+import { initBareRepo, cloneBareRepo, assertConvertible, convertToBareWithWorktree } from '@sproutgit/git';
 import { openWorkspaceDb } from '@sproutgit/database';
 import { handle } from './handle.js';
 import { workspaceDbPath as stateDbPath } from './workspace.js';
@@ -29,6 +29,25 @@ function worktreesPath(workspacePath: string) {
 }
 function metadataPath(workspacePath: string) {
   return join(sproutDir(workspacePath), 'metadata');
+}
+
+/**
+ * Runs `fn`, which sets up `.sproutgit` in `workspacePath`. If it fails and the
+ * folder wasn't there before, removes it again so the next attempt starts
+ * clean. Keeps it if it already holds a repository.
+ */
+async function withCleanupOnFailure<T>(workspacePath: string, fn: () => Promise<T>): Promise<T> {
+  const workspaceExisted = existsSync(workspacePath);
+  const sproutDirExisted = existsSync(sproutDir(workspacePath));
+  try {
+    return await fn();
+  } catch (error) {
+    if (!sproutDirExisted && !existsSync(join(rootPath(workspacePath), 'HEAD'))) {
+      await rm(sproutDir(workspacePath), { recursive: true, force: true }).catch(() => undefined);
+      if (!workspaceExisted) await rmdir(workspacePath).catch(() => undefined); // only if empty
+    }
+    throw error;
+  }
 }
 
 /** Create the directory structure (and optionally clone a repo). */
@@ -117,9 +136,12 @@ async function importByMode(
 ): Promise<WorkspaceInitResult> {
   const trimmedWorkspacePath = workspacePath?.trim() ?? '';
 
+  // Before anything is moved or copied, so a repo that can't be imported stays where it is.
+  await assertConvertible(sourceRepoPath);
+
   if (mode === 'inPlace' || trimmedWorkspacePath === '' || trimmedWorkspacePath === sourceRepoPath) {
     emitGitOpProgress(win ?? null, 'Importing repository in place…', 'import');
-    return importInPlace(sourceRepoPath);
+    return withCleanupOnFailure(sourceRepoPath, () => importInPlace(sourceRepoPath));
   }
 
   await mkdir(dirname(trimmedWorkspacePath), { recursive: true });
@@ -156,7 +178,7 @@ async function importByMode(
  * bare-root + managed-worktrees shape. Two shapes qualify:
  *
  *   Legacy Rust layout:            workspacePath/root/.git (main worktree)
- *   Imported in-place (old code):  workspacePath/.git
+ *   Imported in-place (old code):  workspacePath/.git, with .sproutgit/metadata
  *
  * No-op once `.sproutgit/root` already exists. Propagates
  * `DirtyWorkingTreeError`/`DetachedHeadError` unchanged if the source can't
@@ -168,9 +190,12 @@ async function migrateLegacyLayoutIfNeeded(workspacePath: string): Promise<void>
   if (existsSync(newRoot)) return;
 
   const legacyRoot = join(workspacePath, 'root');
+  // Old builds created the metadata folder when importing in place. Without it
+  // this is just someone's repository, which is only converted when they ask.
+  const importedInPlace = existsSync(join(workspacePath, '.git')) && existsSync(metadataPath(workspacePath));
   const sourceRepoPath = existsSync(join(legacyRoot, '.git'))
     ? legacyRoot
-    : existsSync(join(workspacePath, '.git'))
+    : importedInPlace
       ? workspacePath
       : null;
   if (!sourceRepoPath) return;
@@ -197,6 +222,7 @@ async function inspectWorkspace(workspacePath: string): Promise<WorkspaceStatus>
     metadataPath: meta,
     stateDbPath: db,
     isSproutgitProject: existsSync(sprout),
+    needsImport: !existsSync(root) && existsSync(join(workspacePath, '.git')),
     rootExists: existsSync(root),
     worktreesExists: existsSync(wt),
     metadataExists: existsSync(meta),
@@ -215,7 +241,7 @@ export function registerWorkspaceInitHandlers(): void {
         win.webContents.send(IPC.EVENT_GIT_OP_PROGRESS, { message: msg, phase: 'clone' });
       }
     } : undefined;
-    return initWorkspace(args.workspacePath, args.repoUrl, onProgress);
+    return withCleanupOnFailure(args.workspacePath, () => initWorkspace(args.workspacePath, args.repoUrl, onProgress));
   });
 
   handle(IPC.WORKSPACE_IMPORT, async (_e, args: {

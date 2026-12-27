@@ -8,6 +8,7 @@ vi.mock('electron', () => ({
   app: { addRecentDocument: vi.fn() },
 }));
 vi.mock('../../telemetry.js', () => ({ log: { error: vi.fn(), info: vi.fn(), warn: vi.fn() } }));
+vi.mock('../chat.js', () => ({ stopChatsUnder: vi.fn() }));
 vi.mock('../watcher.js', () => ({ stopWatchingPath: vi.fn() }));
 vi.mock('../../mcp-bridge.js', () => ({ stopMcpServer: vi.fn().mockResolvedValue(undefined) }));
 

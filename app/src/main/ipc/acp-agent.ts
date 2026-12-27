@@ -92,6 +92,12 @@ export function openAcpSession(
   ]);
 }
 
+/** Replaces ACP's "Authentication required" with what to do about it. Returns any other error unchanged. */
+export function describeSignInError(agent: AgentRosterEntry, err: unknown): unknown {
+  if (!(err instanceof RequestError) || err.code !== AUTH_REQUIRED_CODE) return err;
+  return new Error(`${agent.name} isn't signed in. Run it in a terminal to sign in, then try again.`, { cause: err });
+}
+
 /** Why a turn ended early, or `null` if it completed normally. */
 export function describeEarlyStop(stopReason: StopReason): string | null {
   switch (stopReason) {
@@ -162,10 +168,7 @@ export async function runAgentPrompt(args: {
     if (earlyStop) throw new Error(earlyStop);
     return text.trim();
   } catch (err) {
-    if (err instanceof RequestError && err.code === AUTH_REQUIRED_CODE) {
-      throw new Error(`${args.agent.name} isn't signed in. Run it in a terminal to sign in, then try again.`, { cause: err });
-    }
-    throw err;
+    throw describeSignInError(args.agent, err);
   } finally {
     clearTimeout(timer);
     try { proc.child.kill(); } catch { /* already exited */ }

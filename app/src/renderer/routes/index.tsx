@@ -101,6 +101,7 @@ function HomeView() {
 
   // Import modal
   const [showImport, setShowImport] = useState(false);
+  const { importPath: importPathParam } = indexRoute.useSearch();
   const [importPath, setImportPath] = useState('');
   const [importMode, setImportMode] = useState<'inPlace' | 'move' | 'copy'>('inPlace');
   const [importFolderName, setImportFolderName] = useState('');
@@ -175,6 +176,14 @@ function HomeView() {
 
     void api.getAgentRoster().then(setAgentRoster).catch(() => undefined);
   }, []);
+
+  // Another screen tried to open a repository that has to be imported first.
+  useEffect(() => {
+    if (!importPathParam) return;
+    setImportPath(importPathParam);
+    setShowImport(true);
+    void navigate({ to: '/', replace: true });
+  }, [importPathParam, navigate]);
 
   useEffect(() => { if (showClone) setTimeout(() => cloneUrlRef.current?.focus(), 50); }, [showClone]);
   useEffect(() => { if (showImport) setTimeout(() => importPathRef.current?.focus(), 50); }, [showImport]);
@@ -297,6 +306,11 @@ function HomeView() {
       const paths = await api.showOpenDialog({ title: 'Open SproutGit Workspace', properties: ['openDirectory'] });
       if (!paths[0]) return;
       const status = await api.inspectWorkspace(paths[0]);
+      if (status.needsImport) {
+        setImportPath(paths[0]);
+        setShowImport(true);
+        return;
+      }
       if (!status.isSproutgitProject) { toast('Not a SproutGit workspace', 'error'); return; }
       await openWorkspace(status.workspacePath);
     } catch (err) {
@@ -963,5 +977,8 @@ function HomeView() {
 export const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
+  // `importPath` opens the import dialog for that repository.
+  validateSearch: (search: Record<string, unknown>): { importPath?: string } =>
+    typeof search['importPath'] === 'string' ? { importPath: search['importPath'] } : {},
   component: HomeView,
 });

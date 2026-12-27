@@ -109,8 +109,13 @@ export function GraphTabPanel({
             if (activeWorktree) {
               void api
                 .checkout(activeWorktree.path, ref)
-                .then(() => {
-                  toast("Checked out", "success");
+                .then(({ stashed }) => {
+                  toast(
+                    stashed
+                      ? "Checked out. Your uncommitted changes were in the way, so they're in the Stash list."
+                      : "Checked out",
+                    "success",
+                  );
                   void qc.invalidateQueries({
                     queryKey: qk.commits(gitRepoPath),
                   });

@@ -38,6 +38,8 @@ export function NewWorktreeDialog({ open, workspacePath, gitRepoPath, managedWor
   // match any configured .issuetracker pattern (not every repo has one).
   const effectiveIssueRef = issueMatch?.ref ?? (issueInput.trim() || null);
 
+  const branchExists = refs.some(r => r.kind === 'branch' && r.name === branchName.trim());
+
   useEffect(() => {
     const url = issueMatch?.url;
     if (!url) { setIssuePreview(null); setIssuePreviewLoading(false); return; }
@@ -197,8 +199,13 @@ export function NewWorktreeDialog({ open, workspacePath, gitRepoPath, managedWor
               value={branchFrom}
               onChange={setBranchFrom}
               placeholder="HEAD"
-              disabled={creating}
+              disabled={creating || branchExists}
             />
+            {branchExists && (
+              <span className="text-[11px] text-(--sg-text-dim)" data-testid="new-worktree-existing-branch">
+                This branch already exists, so it will be opened as it is.
+              </span>
+            )}
           </label>
         </div>
         <div className="flex gap-2 justify-end">

@@ -8,6 +8,7 @@ import { CreatePrDialog } from "./dialogs/CreatePrDialog.js";
 import { PrDetailsDialog } from "./dialogs/PrDetailsDialog.js";
 import type {
   RefInfo,
+  WorktreeHealth,
   WorktreeInfo,
   WorktreePushStatus,
   IssueTrackerPattern,
@@ -49,6 +50,8 @@ type Props = {
   onCloseRunHookModal: () => void;
 
   deleteTarget: WorktreeInfo | null;
+  deleteChangeCount: number;
+  deleteHealth: WorktreeHealth | null;
   deleteLoading: boolean;
   onConfirmDelete: (wt: WorktreeInfo) => void;
   onCancelDelete: () => void;
@@ -82,6 +85,8 @@ export function WorkspaceDialogs({
   runHookTarget,
   onCloseRunHookModal,
   deleteTarget,
+  deleteChangeCount,
+  deleteHealth,
   deleteLoading,
   onConfirmDelete,
   onCancelDelete,
@@ -160,6 +165,8 @@ export function WorkspaceDialogs({
       {/* Delete worktree dialog */}
       <DeleteWorktreeDialog
         target={deleteTarget}
+        changeCount={deleteChangeCount}
+        health={deleteHealth}
         loading={deleteLoading}
         onConfirm={onConfirmDelete}
         onCancel={onCancelDelete}

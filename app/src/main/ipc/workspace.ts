@@ -6,6 +6,7 @@ import { openConfigDb, openWorkspaceDb, eq, desc, notInArray } from '@sproutgit/
 import { join } from 'path';
 import { recentWorkspaces } from '@sproutgit/database/schema/config';
 import { log } from '../telemetry.js';
+import { stopChatsUnder } from './chat.js';
 import { stopWatchingPath } from './watcher.js';
 import { stopMcpServer } from '../mcp-bridge.js';
 import { waitForIdleRepo, listWorktrees } from '@sproutgit/git';
@@ -171,6 +172,9 @@ export function registerWorkspaceHandlers(configDb: ConfigDb): void {
 
   handle(IPC.WORKSPACE_CLOSE, async (_e, workspacePath: string) => {
     const gitRepoPath = join(workspacePath, '.sproutgit', 'root');
+
+    // An agent still working in here would hold the folder open.
+    stopChatsUnder(workspacePath);
 
     // Background queries (issue tracker patterns, push status, change-count
     // polling, worktree health checks, ...) aren't cancelled just because the

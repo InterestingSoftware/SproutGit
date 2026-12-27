@@ -1,5 +1,6 @@
 import { simpleGit } from 'simple-git';
 import { baseGitOptions } from './client.js';
+import { ensureFetchRefspecs } from './remote.js';
 
 /** Initialise a bare git repository at the given path. */
 export async function initBareRepo(targetPath: string): Promise<void> {
@@ -20,4 +21,5 @@ export async function cloneBareRepo(
     : {},
   ));
   await git.clone(remoteUrl, targetPath, ['--bare', '--progress']);
+  await ensureFetchRefspecs(targetPath);
 }

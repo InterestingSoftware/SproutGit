@@ -29,9 +29,11 @@ export {
 export { getDiffFiles, getDiffContent, getWorkingDiff, getStagedDiff, getUnstagedFileDiff } from './diff.js';
 export { initBareRepo, cloneBareRepo } from './init.js';
 export {
+  assertConvertible,
   convertToBareWithWorktree,
   DirtyWorkingTreeError,
   DetachedHeadError,
+  NotStandaloneRepoError,
   ConversionRollbackFailedError,
 } from './convert.js';
 export { isBareRepoPath } from './bare.js';

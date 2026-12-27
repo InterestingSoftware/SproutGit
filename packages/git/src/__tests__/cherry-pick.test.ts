@@ -90,4 +90,19 @@ describe('cherryPickCommit', () => {
       (err: unknown) => err instanceof Error && !(err instanceof CherryPickConflictError)
     );
   });
+
+  it('leaves no cherry-pick in progress when the commit is already on the branch', async () => {
+    writeFileSync(join(repoPath, 'a.txt'), 'a\n');
+    execSync('git add . && git commit -m "add a"', { cwd: repoPath, stdio: 'ignore' });
+    const sha = commitHash(repoPath);
+
+    await expect(cherryPickCommit(repoPath, sha)).rejects.toThrow(/already on this branch/);
+    expect(execSync('git status', { cwd: repoPath }).toString()).not.toContain('cherry-pick');
+    expect(commitHash(repoPath)).toBe(sha);
+  });
+
+  it('explains that merge commits cannot be cherry-picked', async () => {
+    execSync('git checkout -b feature && git commit --allow-empty -m f && git checkout main && git merge --no-ff -m merge feature', { cwd: repoPath, stdio: 'ignore' });
+    await expect(cherryPickCommit(repoPath, commitHash(repoPath))).rejects.toThrow(/is a merge commit/);
+  });
 });

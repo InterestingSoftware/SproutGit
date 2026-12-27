@@ -1,4 +1,4 @@
-import { mkdir, rename, rm, cp, readdir } from 'node:fs/promises';
+import { lstat, mkdir, rename, rm, cp, readdir } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { canonicalize, isPathWithin } from '@sproutgit/paths';
 import { gitForPath } from './client.js';
@@ -19,6 +19,40 @@ export class DetachedHeadError extends Error {
   constructor(sourceRepoPath: string) {
     super(`Cannot convert "${sourceRepoPath}" to a bare repo: HEAD is detached. Check out a branch first.`);
     this.name = 'DetachedHeadError';
+  }
+}
+
+/** Thrown when a conversion source's repo data isn't in its own `.git` folder. */
+export class NotStandaloneRepoError extends Error {
+  constructor(sourceRepoPath: string) {
+    super(
+      `"${sourceRepoPath}" is a linked worktree or a submodule, so its history lives in another repository. ` +
+      'Open or import that repository instead.'
+    );
+    this.name = 'NotStandaloneRepoError';
+  }
+}
+
+/**
+ * Checks that `sourceRepoPath` can be converted, without changing anything, and
+ * returns its checked-out branch. Callers that move or copy the repo first
+ * should call this before they do.
+ */
+export async function assertConvertible(sourceRepoPath: string): Promise<string> {
+  // In a linked worktree or submodule `.git` is a file pointing at the real
+  // repo. Moving that file would disconnect the folder from it.
+  const dotGit = await lstat(join(sourceRepoPath, '.git')).catch(() => null);
+  if (!dotGit) throw new Error(`"${sourceRepoPath}" is not a Git repository.`);
+  if (!dotGit.isDirectory()) throw new NotStandaloneRepoError(sourceRepoPath);
+
+  const status = await getWorktreeStatus(sourceRepoPath);
+  if (status.files.length > 0) {
+    throw new DirtyWorkingTreeError(sourceRepoPath);
+  }
+  try {
+    return (await gitForPath(sourceRepoPath).raw(['symbolic-ref', '--short', 'HEAD'])).trim();
+  } catch {
+    throw new DetachedHeadError(sourceRepoPath);
   }
 }
 
@@ -122,19 +156,7 @@ export async function convertToBareWithWorktree(
   barePath: string,
   managedWorktreesPath: string
 ): Promise<{ branch: string; worktreePath: string; backupPath: string | null }> {
-  const status = await getWorktreeStatus(sourceRepoPath);
-  if (status.files.length > 0) {
-    throw new DirtyWorkingTreeError(sourceRepoPath);
-  }
-
-  const sourceGit = gitForPath(sourceRepoPath);
-  let branch: string;
-  try {
-    branch = await sourceGit.raw(['symbolic-ref', '--short', 'HEAD']);
-  } catch {
-    throw new DetachedHeadError(sourceRepoPath);
-  }
-  branch = branch.trim();
+  const branch = await assertConvertible(sourceRepoPath);
 
   // Some imported repos may already have other linked worktrees registered
   // against sourceRepoPath (e.g. created before this migration ran). Moving
@@ -200,8 +222,8 @@ export async function convertToBareWithWorktree(
     throw originalError;
   };
 
-  const bareGit = gitForPath(barePath);
   try {
+    const bareGit = gitForPath(barePath);
     // `core.bare` must live in `config.worktree`, not the shared config: once
     // linked worktrees exist, a shared `core.bare = true` is inherited by
     // every one of them (they'd have no working tree either), breaking all

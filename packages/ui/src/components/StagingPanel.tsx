@@ -1,7 +1,7 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Minus, FilePlus, Pencil, FileMinus, FileText, File, Sparkles } from 'lucide-react';
-import { type StatusFileEntry, type WorktreeStatusResult, type CommitMessageGenerateResult, type StashListResult, parseFileDiff } from '@sproutgit/types';
+import { type StatusFileEntry, type WorktreeStatusResult, type CommitMessageGenerateResult, type StashListResult, parseFileDiff, hunkFingerprint } from '@sproutgit/types';
 import { Spinner } from './Spinner.js';
 import { ConfirmDialog } from './ConfirmDialog.js';
 import { StashPanel } from './StashPanel.js';
@@ -16,9 +16,12 @@ type Props = {
   getStatus: (worktreePath: string) => Promise<WorktreeStatusResult>;
   stageFiles: (worktreePath: string, paths: string[]) => Promise<void>;
   unstageFiles: (worktreePath: string, paths: string[]) => Promise<void>;
-  /** Stages a single hunk (or, when `lineIndices` is given, only those add/del lines within it). */
-  stageHunk: (worktreePath: string, filePath: string, hunkIndex: number, lineIndices?: number[]) => Promise<void>;
-  unstageHunk: (worktreePath: string, filePath: string, hunkIndex: number, lineIndices?: number[]) => Promise<void>;
+  /**
+   * Stages a single hunk (or, when `lineIndices` is given, only those add/del lines within it).
+   * `expected` is the `hunkFingerprint()` of the hunk on screen, so a changed file is caught.
+   */
+  stageHunk: (worktreePath: string, filePath: string, hunkIndex: number, lineIndices: number[] | null, expected: string) => Promise<void>;
+  unstageHunk: (worktreePath: string, filePath: string, hunkIndex: number, lineIndices: number[] | null, expected: string) => Promise<void>;
   createCommit: (worktreePath: string, message: string) => Promise<void>;
   getDiff: (worktreePath: string, staged: boolean, file?: string) => Promise<string>;
   onCommit: () => void;
@@ -31,9 +34,9 @@ type Props = {
   generateCommitMessage?: (worktreePath: string) => Promise<CommitMessageGenerateResult>;
   listStashes: (worktreePath: string) => Promise<StashListResult>;
   createStash: (worktreePath: string, message?: string) => Promise<void>;
-  applyStash: (worktreePath: string, ref: string) => Promise<void>;
-  popStash: (worktreePath: string, ref: string) => Promise<void>;
-  dropStash: (worktreePath: string, ref: string) => Promise<void>;
+  applyStash: (worktreePath: string, hash: string) => Promise<void>;
+  popStash: (worktreePath: string, hash: string) => Promise<void>;
+  dropStash: (worktreePath: string, hash: string) => Promise<void>;
 };
 
 // ─── Validation ───────────────────────────────────────────────────────────────
@@ -41,9 +44,12 @@ type Props = {
 function validateCommitMessage(msg: string): string | null {
   const trimmed = msg.trim();
   if (!trimmed) return 'Commit message is required';
-  if (trimmed.length > 72) return 'First line should be 72 characters or fewer';
+  if (trimmed.split('\n', 1)[0]!.trimEnd().length > 72) return 'First line should be 72 characters or fewer';
   return null;
 }
+
+/** Unsent commit messages by worktree, kept while the panel is unmounted (another tab or worktree is open). */
+const commitDrafts = new Map<string, string>();
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
@@ -51,6 +57,8 @@ function validateCommitMessage(msg: string): string | null {
  * Staging panel: lists staged/unstaged files, shows diffs, and lets the user
  * commit. All git operations are provided as async prop callbacks — the
  * component itself has no direct IPC dependency.
+ *
+ * Render it with `key={worktreePath}`: its state belongs to one worktree.
  */
 export function StagingPanel({
   worktreePath,
@@ -79,7 +87,7 @@ export function StagingPanel({
 
   // ── Server state ─────────────────────────────────────────────────────
 
-  const { data: statusFiles = [], isLoading: loading } = useQuery({
+  const { data: statusFiles = [], isLoading: loading, dataUpdatedAt: statusUpdatedAt } = useQuery({
     queryKey: statusKey,
     queryFn: async () => {
       const result = await getStatus(worktreePath);
@@ -128,29 +136,35 @@ export function StagingPanel({
   });
 
   const stageHunkMutation = useMutation({
-    mutationFn: (args: { hunkIndex: number; lineIndices?: number[] }) =>
-      stageHunkFn(worktreePath, diffFile!, args.hunkIndex, args.lineIndices),
+    mutationFn: (args: { hunkIndex: number; lineIndices: number[] | null; expected: string }) =>
+      stageHunkFn(worktreePath, diffFile!, args.hunkIndex, args.lineIndices, args.expected),
     onSuccess: () => {
       invalidateStatus();
       void loadDiff(diffFile, diffStaged);
     },
-    onError: (err) => onToast?.(`Failed to stage hunk: ${String(err)}`, 'error'),
+    onError: (err) => {
+      onToast?.(`Failed to stage hunk: ${String(err)}`, 'error');
+      void loadDiff(diffFile, diffStaged);
+    },
   });
 
   const unstageHunkMutation = useMutation({
-    mutationFn: (args: { hunkIndex: number; lineIndices?: number[] }) =>
-      unstageHunkFn(worktreePath, diffFile!, args.hunkIndex, args.lineIndices),
+    mutationFn: (args: { hunkIndex: number; lineIndices: number[] | null; expected: string }) =>
+      unstageHunkFn(worktreePath, diffFile!, args.hunkIndex, args.lineIndices, args.expected),
     onSuccess: () => {
       invalidateStatus();
       void loadDiff(diffFile, diffStaged);
     },
-    onError: (err) => onToast?.(`Failed to unstage hunk: ${String(err)}`, 'error'),
+    onError: (err) => {
+      onToast?.(`Failed to unstage hunk: ${String(err)}`, 'error');
+      void loadDiff(diffFile, diffStaged);
+    },
   });
 
   const commitMutation = useMutation({
     mutationFn: (message: string) => createCommitFn(worktreePath, message),
     onSuccess: () => {
-      setCommitMessage('');
+      updateCommitMessage('');
       setCommitTouched(false);
       onToast?.('Committed!', 'success');
       invalidateStatus();
@@ -161,7 +175,7 @@ export function StagingPanel({
 
   // ── Local UI state ──────────────────────────────────────────────────
 
-  const [commitMessage, setCommitMessage] = useState('');
+  const [commitMessage, setCommitMessage] = useState(() => commitDrafts.get(worktreePath) ?? '');
   const [commitTouched, setCommitTouched] = useState(false);
   const [diffContent, setDiffContent] = useState('');
   const [diffLoading, setDiffLoading] = useState(false);
@@ -173,6 +187,28 @@ export function StagingPanel({
   /** Per-hunk set of *deselected* add/del line indices (indices into that hunk's `lines` array). */
   const [deselectedLines, setDeselectedLines] = useState<Map<number, Set<number>>>(new Map());
 
+  function updateCommitMessage(message: string) {
+    if (message) commitDrafts.set(worktreePath, message);
+    else commitDrafts.delete(worktreePath);
+    setCommitMessage(message);
+  }
+
+  // Keep the open diff in step with the file: the status poll is also when an
+  // edit made outside the panel is first noticed.
+  useEffect(() => {
+    if (!diffFile || diffLoading) return;
+    let cancelled = false;
+    getDiff(worktreePath, diffStaged, diffFile)
+      .then(content => {
+        if (cancelled || content === diffContent) return;
+        setDiffContent(content);
+        setDeselectedLines(new Map());
+      })
+      .catch(() => undefined); // The next poll tries again.
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusUpdatedAt]);
+
   const commitError = commitTouched ? validateCommitMessage(commitMessage) : null;
 
   async function runGenerateCommitMessage() {
@@ -182,7 +218,7 @@ export function StagingPanel({
     try {
       const result = await generateCommitMessage(worktreePath);
       if (result.message) {
-        setCommitMessage(result.message);
+        updateCommitMessage(result.message);
         setCommitTouched(true);
       } else {
         onToast?.(result.error ?? 'Generator produced no output.', 'error');
@@ -279,10 +315,10 @@ export function StagingPanel({
       const isThisUnstagePending = anyUnstagePending && unstageHunkMutation.variables?.hunkIndex === hunkIndex;
 
       function runStage() {
-        stageHunkMutation.mutate(isPartial ? { hunkIndex, lineIndices: selectedIdx } : { hunkIndex });
+        stageHunkMutation.mutate({ hunkIndex, lineIndices: isPartial ? selectedIdx : null, expected: hunkFingerprint(hunk) });
       }
       function runUnstage() {
-        unstageHunkMutation.mutate(isPartial ? { hunkIndex, lineIndices: selectedIdx } : { hunkIndex });
+        unstageHunkMutation.mutate({ hunkIndex, lineIndices: isPartial ? selectedIdx : null, expected: hunkFingerprint(hunk) });
       }
 
       return (
@@ -530,7 +566,7 @@ export function StagingPanel({
                   className={`sg-commit-input w-full resize-none bg-(--sg-input-bg) border rounded px-2 py-1.5 pr-7 text-xs text-(--sg-text) placeholder:text-(--sg-text-faint) outline-none focus:border-(--sg-input-focus) ${commitError ? 'border-(--sg-danger) focus:border-(--sg-danger)' : 'border-(--sg-input-border)'}`}
                   placeholder="Commit message"
                   value={commitMessage}
-                  onChange={e => { setCommitMessage(e.target.value); setCommitTouched(true); }}
+                  onChange={e => { updateCommitMessage(e.target.value); setCommitTouched(true); }}
                   rows={3}
                 />
                 {generateCommitMessage && (

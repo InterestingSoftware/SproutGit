@@ -139,6 +139,7 @@ Exposes `window.api` (and types `Window.Api`) via `contextBridge`.
 - **Zustand v5**; stores in `app/src/renderer/stores/`
 - `useWorkspaceStore` — active workspace path, gitRepoPath, worktrees, status
 - `useUpdateStore` — update availability state
+- `chat-store.ts` — each worktree's agent conversation, so a chat carries on while `ChatPanel` isn't mounted
 
 ### Styling
 

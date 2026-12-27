@@ -53,6 +53,9 @@ run of them folds into a summary such as "Created 3 files, ran 1 command".
 another message and carry on. The two menus under the message box hold the
 agent's own settings: model and speed in one, permission mode in the other.
 
+The agent keeps working while you're on another tab or worktree. Its
+conversation lasts until you remove the worktree or close the workspace.
+
 Two of those CLIs speak ACP natively via a flag or subcommand
 (`gemini --acp`, `kiro-cli acp`, `cursor-agent acp`) and need nothing extra.
 Claude Code and Codex CLI need a small separate adapter package, since

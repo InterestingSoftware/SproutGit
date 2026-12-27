@@ -80,6 +80,8 @@ type Props = {
    *  once older data has been trimmed out from under it. */
   droppedLen?: number;
   className?: string;
+  /** Opens a link the user clicked in the terminal's output. */
+  onOpenLink: (url: string) => void;
 };
 
 const isWindows = typeof navigator !== 'undefined' && /windows/i.test(navigator.userAgent);
@@ -89,7 +91,7 @@ const isWindows = typeof navigator !== 'undefined' && /windows/i.test(navigator.
  * process via the `onData` / `onResize` callbacks. The parent is responsible
  * for piping incoming data via the `incomingData` prop.
  */
-export function TerminalPane({ sessionId, onData, onResize, incomingData, droppedLen, className }: Props) {
+export function TerminalPane({ sessionId, onData, onResize, incomingData, droppedLen, className, onOpenLink }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
   const fitAddonRef = useRef<FitAddon | null>(null);
@@ -111,6 +113,8 @@ export function TerminalPane({ sessionId, onData, onResize, incomingData, droppe
       allowTransparency: false,
       scrollback: 5000,
       theme: resolveTheme(),
+      // Links that programs print with an escape sequence (OSC 8), rather than as plain text.
+      linkHandler: { activate: (_event, url) => onOpenLink(url) },
     };
     if (isWindows) termOptions.windowsMode = true;
 
@@ -118,7 +122,7 @@ export function TerminalPane({ sessionId, onData, onResize, incomingData, droppe
 
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
-    term.loadAddon(new WebLinksAddon());
+    term.loadAddon(new WebLinksAddon((_event, url) => onOpenLink(url)));
     term.open(container);
 
     // Register onData / onResize BEFORE the first fit() so that the initial

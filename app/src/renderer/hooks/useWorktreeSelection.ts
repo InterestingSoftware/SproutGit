@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api.js";
+import { closeChat } from "../stores/chat-store.js";
 import { useWorkspaceStore } from "../stores/workspace-store.js";
 import type { useDeleteWorktree, useRestoreWorktree } from "../queries.js";
 import type { ToastFn } from "../toast-context.js";
@@ -247,6 +248,8 @@ export function useWorktreeSelection(params: {
         initiatingWorktreePath: activeWorktree?.path ?? null,
         afterRemoveWorktreePath,
       });
+
+      closeChat(wt.path);
 
       // Detached-HEAD worktrees have no branch to recreate against, so
       // there's nothing a restore could reattach the worktree to — omit
