@@ -242,8 +242,9 @@ export function useWorktreeSelection(params: {
           : {}),
         worktreePath: wt.path,
         // Never delete the branch of an external worktree — an external tool
-        // owns it. The main process re-enforces this guard server-side too.
-        deleteBranch: !wt.isExternal && !!wt.branch,
+        // owns it — or a persistent one. The main process re-enforces this
+        // guard server-side too.
+        deleteBranch: !wt.isExternal && !wt.isPersistent && !!wt.branch,
         branchName: wt.branch ?? null,
         initiatingWorktreePath: activeWorktree?.path ?? null,
         afterRemoveWorktreePath,

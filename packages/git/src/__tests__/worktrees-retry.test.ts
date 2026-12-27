@@ -21,7 +21,8 @@ describe('listWorktrees retry', () => {
   beforeEach(() => {
     rawMock.mockReset();
     gitForPathMock.mockReset();
-    gitForPathMock.mockReturnValue({ raw: rawMock });
+    // rawMock stands for `git worktree list`; reading which branches are persistent finds none.
+    gitForPathMock.mockReturnValue({ raw: (args: string[]) => args[0] === 'config' ? Promise.resolve('') : rawMock(args) });
   });
 
   it('retries once after a transient `git worktree list` failure and succeeds', async () => {

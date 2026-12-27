@@ -290,7 +290,7 @@ export type IpcMap = {
   'git:getConfig':   { args: [key: string];                                                  result: string | null };
   'git:setConfig':   { args: [args: { key: string; value: string }];                         result: void };
   // ── Worktrees ─────────────────────────────────────────────────────────────
-  'worktree:create': { args: [args: { workspacePath: string; rootRepoPath: string; managedWorktreesPath: string; fromRef: string; newBranch: string; initiatingWorktreePath?: string | null; issueRef?: string | null; issueTitle?: string | null; orphan?: boolean }]; result: CreateWorktreeResult };
+  'worktree:create': { args: [args: { workspacePath: string; rootRepoPath: string; managedWorktreesPath: string; fromRef: string; newBranch: string; persistent?: boolean; initiatingWorktreePath?: string | null; issueRef?: string | null; issueTitle?: string | null; orphan?: boolean }]; result: CreateWorktreeResult };
   'worktree:delete': { args: [args: { workspacePath: string; rootRepoPath: string; managedWorktreesPath?: string; worktreePath: string; deleteBranch: boolean; branchName?: string | null; initiatingWorktreePath?: string | null; afterRemoveWorktreePath?: string | null }];                      result: WorktreeDeleteResult };
   'worktree:restore': { args: [args: { rootRepoPath: string; deleted: WorktreeDeleteResult; managedWorktreesPath?: string }]; result: void };
   'worktree:getMeta':    { args: [args: { workspacePath: string; worktreePath: string }]; result: WorktreeMetaRow | null };

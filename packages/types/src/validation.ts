@@ -25,3 +25,8 @@ export function validateBranchName(name: string): string | null {
   if (t.includes('//')) return 'Cannot contain consecutive slashes.';
   return null;
 }
+
+/** True for branches that are long-lived by convention, so they are kept when their worktree is removed. */
+export function isLongLivedBranchName(name: string): boolean {
+  return /^(main|master|develop|release\/.+)$/.test(name);
+}

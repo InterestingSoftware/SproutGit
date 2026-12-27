@@ -16,6 +16,11 @@ export type WorktreeInfo = {
    * Computed once in the main process so renderer and main agree.
    */
   isExternal: boolean;
+  /**
+   * True when removing the worktree keeps its branch: the user chose
+   * Persistent for it, or `isLongLivedBranchName()` recognises the name.
+   */
+  isPersistent: boolean;
 };
 
 export type WorktreeListResult = {

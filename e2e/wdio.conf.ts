@@ -1,6 +1,6 @@
 import { resolve, join } from 'path';
 import { execSync } from 'child_process';
-import { existsSync, statSync, readFileSync } from 'fs';
+import { existsSync, mkdirSync, statSync, readFileSync } from 'fs';
 import { tmpdir } from 'os';
 
 // Propagate test-mode env vars to the Electron process (inherited by child processes).
@@ -177,8 +177,22 @@ export const config: WebdriverIO.Config = {
       existsSync(logPath) ? statSync(logPath).size : 0;
   },
 
-  afterTest: (_test, _ctx, { passed }) => {
+  afterTest: async (test, _ctx, { passed }) => {
     if (passed) return;
+    // What was on screen when the test failed. CI uploads this folder.
+    try {
+      const resultsDir = join(__dirname, 'test-results');
+      mkdirSync(resultsDir, { recursive: true });
+      await browser.saveScreenshot(join(resultsDir, `${test.title.replace(/\W+/g, '-')}-${Date.now()}.png`));
+      const page = await browser.execute(() => ({
+        text: document.body.innerText,
+        openDialog: document.querySelector<HTMLElement>('dialog[open]')?.innerText ?? null,
+        inputs: [...document.querySelectorAll('input')].map(input => `${input.dataset['testid'] ?? input.placeholder}=${input.value}`),
+      }));
+      console.log('[wdio] Page when the test failed:', JSON.stringify(page, null, 2));
+    } catch (e) {
+      console.log('[wdio] Could not capture the page:', e);
+    }
     const logPath = join(tmpdir(), 'sg-e2e-latest.log');
     if (!existsSync(logPath)) {
       console.log('[wdio] No e2e log file found at', logPath, '— isE2EMode may not be active');

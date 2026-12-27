@@ -10,6 +10,8 @@ vi.mock('../../telemetry.js', () => ({ log: { error: vi.fn(), info: vi.fn(), war
 
 // Stands in for the PTYs: a hook's script is just the exit code it ends with, or "wait" to never end.
 const { runs } = vi.hoisted(() => ({ runs: [] as { label: string; cwd: string; script: string }[] }));
+// Type the script as it is, without the code that detects failing commands (see hook-script.test.ts).
+vi.mock('../../hook-script.js', () => ({ buildHookInput: (_shell: string, script: string) => ({ lines: [script], env: {} }) }));
 vi.mock('../terminal.js', () => ({
   sessionWindows: new Map(),
   manager: {
