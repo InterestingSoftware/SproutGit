@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { execSync } from 'child_process';
@@ -23,7 +23,11 @@ export async function goHome(): Promise<void> {
   await gotoHash('/');
 }
 
-/** Bootstrap a minimal git repo with one commit and return its path. */
+/**
+ * Bootstrap a minimal git repo with one commit and return its path. The
+ * metadata folder makes it a workspace from an old build, which the app
+ * converts when it opens it instead of asking to import it.
+ */
 export function createTestRepo(name = 'repo'): string {
   const dir = mkdtempSync(join(tmpdir(), `sg-e2e-${name}-`));
   execSync('git init', { cwd: dir });
@@ -32,6 +36,7 @@ export function createTestRepo(name = 'repo'): string {
   execSync('echo "# test" > README.md', { cwd: dir });
   execSync('git add .', { cwd: dir });
   execSync('git commit -m "init"', { cwd: dir });
+  mkdirSync(join(dir, '.sproutgit', 'metadata'), { recursive: true });
   return dir;
 }
 

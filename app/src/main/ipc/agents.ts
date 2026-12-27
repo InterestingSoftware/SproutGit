@@ -15,7 +15,7 @@ import { homedir } from 'node:os';
 import { Readable, Writable } from 'node:stream';
 import { client, methods, ndJsonStream, PROTOCOL_VERSION, type AgentCapabilities } from '@agentclientprotocol/sdk';
 import { IPC, ACP_PRESET_TOKENS, commandBasename } from '@sproutgit/types';
-import type { AcpAdapterStatus, AgentRosterEntry, AgentRoster, AgentTestInput, IssueTrackerPattern, ToolTestResult } from '@sproutgit/types';
+import type { AcpAdapterStatus, AcpAdapterUpdateCheck, AgentRosterEntry, AgentRoster, AgentTestInput, IssueTrackerPattern, ToolTestResult } from '@sproutgit/types';
 import { openWorkspaceDb, eq, getAgentRoster, saveAgentRoster, resolveRosterAgent, type ConfigDb } from '@sproutgit/database';
 import { worktreeMetadata } from '@sproutgit/database/schema/workspace';
 import { readIssueTrackerFile } from '@sproutgit/git';
@@ -25,7 +25,7 @@ import { attentionTracker } from './session-attention.js';
 import { handle } from './handle.js';
 import { shellPathReady } from '../shell-path.js';
 import { resolveCommandPath, truncate, okResult, errResult } from './tool-test-helpers.js';
-import { acpBinMissingMessage, installAcpAdapter, resolveAcpAdapterBin } from './acp-adapters.js';
+import { acpBinMissingMessage, findAcpAdapter, getLatestAdapterVersion, installAcpAdapter, isNewerVersion, resolveAcpAdapterBin } from './acp-adapters.js';
 import { workspaceDbPath } from './workspace.js';
 
 function getWorkspaceDb(workspacePath: string) {
@@ -315,17 +315,34 @@ export function registerAgentHandlers(configDb: ConfigDb, userDataPath: string):
     const agent = resolveRosterAgent(roster, agentId);
     const spec = getAcpLaunchSpecForAgent(agent);
     if (!spec?.npmPackage) return null;
-    const [resolved, npmBin] = await Promise.all([
-      resolveAcpAdapterBin(userDataPath, spec),
+    const [adapter, npmBin] = await Promise.all([
+      findAcpAdapter(userDataPath, spec),
       resolveCommandPath('npm'),
     ]);
     return {
       npmPackage: spec.npmPackage,
       label: spec.label,
       bin: spec.bin,
-      installed: resolved !== null,
+      installed: adapter !== null,
+      installedVersion: adapter?.version ?? null,
       approxSizeMb: spec.approxSizeMb ?? 0,
       npmAvailable: npmBin !== null,
+    };
+  });
+
+  handle(IPC.AGENT_ACP_ADAPTER_CHECK_UPDATE, async (_e, agentId: string, force?: boolean): Promise<AcpAdapterUpdateCheck | null> => {
+    const agent = resolveRosterAgent(getAgentRoster(configDb), agentId);
+    const spec = getAcpLaunchSpecForAgent(agent);
+    if (!spec?.npmPackage) return null;
+    const adapter = await findAcpAdapter(userDataPath, spec);
+    if (!adapter) return null;
+    const latestVersion = await getLatestAdapterVersion(spec.npmPackage, force);
+    return {
+      npmPackage: spec.npmPackage,
+      label: spec.label,
+      installedVersion: adapter.version,
+      latestVersion,
+      updateAvailable: isNewerVersion(latestVersion, adapter.version),
     };
   });
 

@@ -1,5 +1,6 @@
+import { useState } from 'react';
 import { X, AlertTriangle, RotateCcw, FileWarning, Save } from 'lucide-react';
-import { MonacoEditor, languageForPath } from '@sproutgit/ui';
+import { ConfirmDialog, MonacoEditor, languageForPath } from '@sproutgit/ui';
 import type { FileTab } from '../stores/editor-store.js';
 
 type Props = {
@@ -25,6 +26,8 @@ export function FileEditorPanel({
   onReloadFromDisk,
   onKeepMine,
 }: Props) {
+  const [closingKey, setClosingKey] = useState<string | null>(null);
+  const closingTab = tabs.find(t => keyOf(t) === closingKey) ?? null;
   const activeTab = tabs.find(t => keyOf(t) === activeTabKey) ?? null;
 
   if (tabs.length === 0) {
@@ -79,7 +82,8 @@ export function FileEditorPanel({
                 title={`Close ${name}`}
                 onClick={e => {
                   e.stopPropagation();
-                  onCloseTab(key);
+                  if (tab.dirty) setClosingKey(key);
+                  else onCloseTab(key);
                 }}
               >
                 <X size={10} />
@@ -101,6 +105,21 @@ export function FileEditorPanel({
           </button>
         )}
       </div>
+
+      {closingTab && (
+        <ConfirmDialog
+          title="Discard unsaved changes?"
+          message={`Your changes to ${closingTab.relativePath} haven't been saved.`}
+          confirmLabel="Discard changes"
+          cancelLabel="Keep editing"
+          danger
+          onConfirm={() => {
+            onCloseTab(keyOf(closingTab));
+            setClosingKey(null);
+          }}
+          onCancel={() => setClosingKey(null)}
+        />
+      )}
 
       {/* Active tab body */}
       {activeTab && (

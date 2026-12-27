@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { WorktreeInfo } from '@sproutgit/types';
+import { closeAllChats } from './chat-store.js';
 
 export type Tab = 'graph' | 'staging' | 'terminal' | 'chat' | 'files' | 'conflicts';
 export type TerminalLayout = 'tabs' | 'split' | 'grid';
@@ -86,7 +87,8 @@ export function resetWorkspaceStore(workspacePath: string) {
       creatingWorktree: false,
     });
   } else {
-    // Different workspace — full reset (including terminal sessions).
+    // Different workspace — full reset (including terminal sessions and chats).
+    closeAllChats();
     useWorkspaceStore.setState({ workspacePath, ...baseUiState, activeTab: readInitialTab() });
   }
 }

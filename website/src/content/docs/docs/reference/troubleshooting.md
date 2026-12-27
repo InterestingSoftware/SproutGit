@@ -80,6 +80,13 @@ If `npm` isn't on your `PATH`, the automatic **Install** button is
 unavailable — use the manual command from a terminal where `npm` works,
 then click the refresh icon next to the adapter status to re-check.
 
+## A new model is missing from the chat's model list
+
+The list comes from the agent's adapter, so a new model can need a newer
+adapter. In **Settings → AI**, click **Update** in the Agent row, then start a
+new chat. If there's no **Update** button, click **Edit** and then the refresh
+icon to check npm again.
+
 ## Clipboard shortcuts (Cmd+C/V/Z/X) don't work in a text field on macOS
 
 This should not happen in a normal build — the app registers a native

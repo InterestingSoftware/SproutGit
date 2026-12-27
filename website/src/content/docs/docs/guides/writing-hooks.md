@@ -26,15 +26,18 @@ hook. Each hook has:
 - **Timeout (seconds)** — how long the hook may run before SproutGit kills
   it.
 
-Additional toggles let you mark a hook **critical** (a failure blocks the
-lifecycle action rather than just being reported), run it **once per
+Additional toggles let you mark a hook **critical** (if it fails,
+the remaining hooks don't run, and a `before` hook also stops the action
+itself), run it **once per
 session**, restrict switch hooks to only fire **on worktree create** or
 **on worktree delete**, and **keep the terminal open** after the script
-finishes instead of closing it automatically.
+finishes instead of closing it automatically. SproutGit doesn't wait for a
+hook that keeps its terminal open, so use this for a dev server.
 
 You can also set **dependencies** — other hooks (in the same file) that
 must run first. This lets you split, say, "install deps" and "start dev
-server" into two hooks where the second waits on the first.
+server" into two hooks where the second waits on the first. If a hook fails,
+the hooks that depend on it are skipped.
 
 Local hooks you create this way are always trusted immediately — nothing
 external wrote them, so there's no trust decision to make.

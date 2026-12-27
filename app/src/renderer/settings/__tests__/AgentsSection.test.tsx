@@ -2,12 +2,13 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { render, screen, cleanup, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { AcpAdapterStatus, AgentInvocationMode, AgentRoster } from '@sproutgit/types';
+import type { AcpAdapterStatus, AcpAdapterUpdateCheck, AgentInvocationMode, AgentRoster } from '@sproutgit/types';
 
 const { apiMock } = vi.hoisted(() => ({
   apiMock: {
     getAgentRoster: vi.fn(),
     getAcpAdapterStatus: vi.fn(),
+    checkAcpAdapterUpdate: vi.fn(),
     installAcpAdapter: vi.fn(),
     onAcpAdapterInstallProgress: vi.fn(() => () => undefined),
   },
@@ -25,14 +26,28 @@ const missingAdapter: AcpAdapterStatus = {
   label: 'Claude Code',
   bin: 'claude-agent-acp',
   installed: false,
+  installedVersion: null,
   approxSizeMb: 220,
   npmAvailable: true,
 };
+
+const installedAdapter: AcpAdapterStatus = { ...missingAdapter, installed: true, installedVersion: '0.119.0' };
+
+function updateCheck(latestVersion: string | null): AcpAdapterUpdateCheck {
+  return {
+    npmPackage: missingAdapter.npmPackage,
+    label: missingAdapter.label,
+    installedVersion: '0.119.0',
+    latestVersion,
+    updateAvailable: latestVersion === '0.119.2',
+  };
+}
 
 describe('AgentsSection ACP adapter', () => {
   beforeEach(() => {
     apiMock.installAcpAdapter.mockResolvedValue(undefined);
     apiMock.getAcpAdapterStatus.mockResolvedValue(missingAdapter);
+    apiMock.checkAcpAdapterUpdate.mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -50,7 +65,7 @@ describe('AgentsSection ACP adapter', () => {
   });
 
   it('only mentions an installed adapter in the editor', async () => {
-    apiMock.getAcpAdapterStatus.mockResolvedValue({ ...missingAdapter, installed: true });
+    apiMock.getAcpAdapterStatus.mockResolvedValue(installedAdapter);
     apiMock.getAgentRoster.mockResolvedValue(roster('integrated'));
     render(<AgentsSection onToast={vi.fn()} />);
 
@@ -58,5 +73,36 @@ describe('AgentsSection ACP adapter', () => {
     expect(screen.queryByTestId('agent-row-acp-adapter-row')).toBeNull();
     await userEvent.click(screen.getByTestId('agent-row-btn-edit'));
     expect(await screen.findByTestId('agent-row-acp-adapter-row')).toBeTruthy();
+  });
+
+  it('offers a newer version from npm without opening the editor, and installs it', async () => {
+    apiMock.getAcpAdapterStatus.mockResolvedValue(installedAdapter);
+    apiMock.checkAcpAdapterUpdate.mockResolvedValue(updateCheck('0.119.2'));
+    apiMock.getAgentRoster.mockResolvedValue(roster('integrated'));
+    render(<AgentsSection onToast={vi.fn()} />);
+
+    const offer = await screen.findByTestId('agent-row-acp-adapter-update');
+    expect(offer.textContent).toBe('Claude Code adapter 0.119.2 is available. You have 0.119.0.');
+    const button = screen.getByTestId('agent-row-btn-install-acp-adapter');
+    expect(button.textContent).toBe('Update');
+    await userEvent.click(button);
+    expect(apiMock.installAcpAdapter).toHaveBeenCalledWith('@agentclientprotocol/claude-agent-acp');
+  });
+
+  it.each([
+    ['0.119.0', 'Up to date.'],
+    [null, "Couldn't check npm for updates."],
+  ])('says so in the editor when there is no update to offer (latest: %s)', async (latest, label) => {
+    apiMock.getAcpAdapterStatus.mockResolvedValue(installedAdapter);
+    apiMock.checkAcpAdapterUpdate.mockResolvedValue(updateCheck(latest));
+    apiMock.getAgentRoster.mockResolvedValue(roster('integrated'));
+    render(<AgentsSection onToast={vi.fn()} />);
+
+    await userEvent.click(await screen.findByTestId('agent-row-btn-edit'));
+    expect(await screen.findByText(label)).toBeTruthy();
+    expect(screen.queryByTestId('agent-row-btn-install-acp-adapter')).toBeNull();
+
+    await userEvent.click(screen.getByTestId('agent-row-btn-check-acp-adapter'));
+    expect(apiMock.checkAcpAdapterUpdate).toHaveBeenLastCalledWith('a', true);
   });
 });

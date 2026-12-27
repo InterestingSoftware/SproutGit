@@ -106,6 +106,14 @@ describe('mcp-config-writers', () => {
     expect(parsed.mcpServers.sproutgit).toEqual({ type: 'http', url: URL, headers: HEADERS });
   });
 
+  it('leaves a JSON file it cannot parse alone', () => {
+    const configPath = join(workspaceDir, '.mcp.json');
+    const original = '{ "mcpServers": { "other": {} }, // a comment\n}';
+    writeFileSync(configPath, original);
+    expect(() => writeClientConfig(workspaceDir, 'claude', PORT, TOKEN)).toThrow(/isn't valid JSON/);
+    expect(readFileSync(configPath, 'utf8')).toBe(original);
+  });
+
   it('preserves unrelated existing TOML content and updates (not duplicates) its own section on re-write', () => {
     const configDir = join(homeDir, '.codex');
     mkdirSync(configDir, { recursive: true });

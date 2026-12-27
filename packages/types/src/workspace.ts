@@ -17,6 +17,8 @@ export type WorkspaceStatus = {
   metadataPath: string;
   stateDbPath: string;
   isSproutgitProject: boolean;
+  /** The folder is a plain Git repository. It has to be imported, which restructures it, before it can be opened. */
+  needsImport: boolean;
   rootExists: boolean;
   worktreesExists: boolean;
   metadataExists: boolean;

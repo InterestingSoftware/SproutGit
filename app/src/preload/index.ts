@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { IPC, type IpcMap } from '@sproutgit/types';
 import type {
+  CheckoutResult,
   GitInfo,
   WorktreeInfo,
   CommitEntry,
@@ -45,6 +46,7 @@ import type {
   AgentTestInput,
   AgentTerminalLaunchEvent,
   AcpAdapterStatus,
+  AcpAdapterUpdateCheck,
   AcpAdapterInstallEvent,
   CommitMessageGeneratorSettings,
   CommitMessageGenerateResult,
@@ -168,16 +170,16 @@ const api = {
   unstageFiles: (worktreePath: string, paths: string[]): Promise<void> =>
     invoke(IPC.GIT_UNSTAGE, { worktreePath, paths }),
 
-  stageHunk: (worktreePath: string, filePath: string, hunkIndex: number, lineIndices?: number[] | null): Promise<void> =>
-    invoke(IPC.GIT_STAGE_HUNK, lineIndices ? { worktreePath, filePath, hunkIndex, lineIndices } : { worktreePath, filePath, hunkIndex }),
+  stageHunk: (worktreePath: string, filePath: string, hunkIndex: number, lineIndices?: number[] | null, expected?: string): Promise<void> =>
+    invoke(IPC.GIT_STAGE_HUNK, { worktreePath, filePath, hunkIndex, lineIndices: lineIndices ?? null, expected: expected ?? null }),
 
-  unstageHunk: (worktreePath: string, filePath: string, hunkIndex: number, lineIndices?: number[] | null): Promise<void> =>
-    invoke(IPC.GIT_UNSTAGE_HUNK, lineIndices ? { worktreePath, filePath, hunkIndex, lineIndices } : { worktreePath, filePath, hunkIndex }),
+  unstageHunk: (worktreePath: string, filePath: string, hunkIndex: number, lineIndices?: number[] | null, expected?: string): Promise<void> =>
+    invoke(IPC.GIT_UNSTAGE_HUNK, { worktreePath, filePath, hunkIndex, lineIndices: lineIndices ?? null, expected: expected ?? null }),
 
   createCommit: (worktreePath: string, message: string): Promise<void> =>
     invoke(IPC.GIT_COMMIT, { worktreePath, message }),
 
-  checkout: (worktreePath: string, targetRef: string): Promise<void> =>
+  checkout: (worktreePath: string, targetRef: string): Promise<CheckoutResult> =>
     invoke(IPC.GIT_CHECKOUT, { worktreePath, targetRef }),
 
   reset: (worktreePath: string, targetRef: string, mode: 'soft' | 'mixed' | 'hard'): Promise<void> =>
@@ -216,14 +218,14 @@ const api = {
   listStashes: (worktreePath: string): Promise<StashListResult> =>
     invoke(IPC.GIT_STASH_LIST, worktreePath),
 
-  applyStash: (worktreePath: string, ref: string): Promise<void> =>
-    invoke(IPC.GIT_STASH_APPLY, { worktreePath, ref }),
+  applyStash: (worktreePath: string, hash: string): Promise<void> =>
+    invoke(IPC.GIT_STASH_APPLY, { worktreePath, hash }),
 
-  popStash: (worktreePath: string, ref: string): Promise<void> =>
-    invoke(IPC.GIT_STASH_POP, { worktreePath, ref }),
+  popStash: (worktreePath: string, hash: string): Promise<void> =>
+    invoke(IPC.GIT_STASH_POP, { worktreePath, hash }),
 
-  dropStash: (worktreePath: string, ref: string): Promise<void> =>
-    invoke(IPC.GIT_STASH_DROP, { worktreePath, ref }),
+  dropStash: (worktreePath: string, hash: string): Promise<void> =>
+    invoke(IPC.GIT_STASH_DROP, { worktreePath, hash }),
 
   // ── Cherry-pick ──────────────────────────────────────────────────────────
   cherryPick: (worktreePath: string, sha: string): Promise<void> =>
@@ -413,6 +415,10 @@ const api = {
   getAcpAdapterStatus: (agentId: string): Promise<AcpAdapterStatus | null> =>
     invoke(IPC.AGENT_ACP_ADAPTER_STATUS, agentId),
 
+  /** Compares the agent's installed adapter with npm. `force` skips the cached npm answer. */
+  checkAcpAdapterUpdate: (agentId: string, force?: boolean): Promise<AcpAdapterUpdateCheck | null> =>
+    invoke(IPC.AGENT_ACP_ADAPTER_CHECK_UPDATE, agentId, force),
+
   installAcpAdapter: (npmPackage: string): Promise<void> =>
     invoke(IPC.AGENT_ACP_ADAPTER_INSTALL, npmPackage),
 
@@ -441,6 +447,11 @@ const api = {
   chatSend: (args: { sessionId: string; prompt: string }): Promise<void> =>
     invoke(IPC.CHAT_SEND, args),
 
+  /** Ends the current reply; the conversation stays open. */
+  chatCancel: (sessionId: string): Promise<void> =>
+    invoke(IPC.CHAT_CANCEL, sessionId),
+
+  /** Ends the whole chat session and its agent process. */
   chatStop: (sessionId: string): Promise<void> =>
     invoke(IPC.CHAT_STOP, sessionId),
 

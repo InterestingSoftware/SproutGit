@@ -264,6 +264,25 @@ function stopFileWatch(worktreePath: string, win?: BrowserWindow): void {
   }
 }
 
+// ── Reading ───────────────────────────────────────────────────────────────────
+
+const MAX_EDITABLE_BYTES = 10_000_000;
+
+/**
+ * Decodes a file for the editor. Refuses anything that isn't UTF-8 text:
+ * decoding it anyway replaces the bytes it can't read, and saving would then
+ * write the damaged version back.
+ */
+function decodeText(bytes: Buffer): string {
+  if (bytes.includes(0)) throw new Error("This is a binary file, so it can't be edited here.");
+  try {
+    // ignoreBOM keeps a byte order mark in the text, so saving preserves it.
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Error("This file isn't UTF-8 text, so it can't be edited here.");
+  }
+}
+
 // ── IPC registration ──────────────────────────────────────────────────────────
 
 export function registerFileHandlers(): void {
@@ -271,11 +290,11 @@ export function registerFileHandlers(): void {
 
   handle(IPC.FILE_READ, async (_e, args: { worktreePath: string; relativePath: string }): Promise<FileReadResult> => {
     const abs = resolveSafePath(args.worktreePath, args.relativePath);
-    const [content, stat] = await Promise.all([
-      fs.readFile(abs, 'utf8'),
-      fs.stat(abs),
-    ]);
-    return { relativePath: args.relativePath, content, mtimeMs: stat.mtimeMs };
+    const stat = await fs.stat(abs);
+    if (stat.size > MAX_EDITABLE_BYTES) {
+      throw new Error(`This file is too large to edit here (${Math.round(stat.size / 1_000_000)} MB).`);
+    }
+    return { relativePath: args.relativePath, content: decodeText(await fs.readFile(abs)), mtimeMs: stat.mtimeMs };
   });
 
   handle(IPC.FILE_WRITE, async (_e, args: { worktreePath: string; relativePath: string; content: string }) => {

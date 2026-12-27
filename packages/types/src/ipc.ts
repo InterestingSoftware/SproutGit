@@ -73,12 +73,14 @@ export const IPC = {
   AGENT_LAUNCH: 'agent:launch',
   AGENT_TEST: 'agent:test',
   AGENT_ACP_ADAPTER_STATUS: 'agent:acpAdapterStatus',
+  AGENT_ACP_ADAPTER_CHECK_UPDATE: 'agent:acpAdapterCheckUpdate',
   AGENT_ACP_ADAPTER_INSTALL: 'agent:acpAdapterInstall',
   EVENT_AGENT_TERMINAL_LAUNCH: 'event:agentTerminalLaunch',
   EVENT_AGENT_ACP_ADAPTER_INSTALL: 'event:agentAcpAdapterInstall',
   // ── Chat (Integrated agent mode) ────────────────────────────────────────
   CHAT_START: 'chat:start',
   CHAT_SEND: 'chat:send',
+  CHAT_CANCEL: 'chat:cancel',
   CHAT_STOP: 'chat:stop',
   CHAT_RESPOND_PERMISSION: 'chat:respondPermission',
   CHAT_SET_CONFIG_OPTION: 'chat:setConfigOption',
@@ -202,6 +204,7 @@ import type {
   CommitEntry,
   RefInfo,
   WorktreeStatusResult,
+  CheckoutResult,
   DiffFileEntry,
   WorktreePushStatus,
   RefsResult,
@@ -225,7 +228,7 @@ import type { EditorInfo, GitToolInfo, ToolTestResult } from './tools.js';
 import type { GitHubAuthStatus, DeviceCodeResponse, GitHubPollResult, GitHubEmailSuggestion, GitHubRepo, PullRequestStatus, PullRequestInfo, CheckFailureDetail, MergeMethod, MergePullRequestResult } from './github.js';
 import type { TerminalInfo } from './terminal.js';
 import type { SessionAttention } from './attention.js';
-import type { AgentRoster, AgentTestInput, AcpAdapterStatus } from './agents.js';
+import type { AgentRoster, AgentTestInput, AcpAdapterStatus, AcpAdapterUpdateCheck } from './agents.js';
 import type { ChatConfigOption } from './chat.js';
 import type { CommitMessageGeneratorSettings, CommitMessageGenerateResult } from './commit-message-generator.js';
 import type { ProjectIdeaGenerateResult } from './project-idea.js';
@@ -264,10 +267,10 @@ export type IpcMap = {
   'git:status':      { args: [worktreePath: string];                                         result: WorktreeStatusResult };
   'git:stage':       { args: [args: { worktreePath: string; paths: string[] }];              result: void };
   'git:unstage':     { args: [args: { worktreePath: string; paths: string[] }];              result: void };
-  'git:stageHunk':   { args: [args: { worktreePath: string; filePath: string; hunkIndex: number; lineIndices?: number[] | null }]; result: void };
-  'git:unstageHunk': { args: [args: { worktreePath: string; filePath: string; hunkIndex: number; lineIndices?: number[] | null }]; result: void };
+  'git:stageHunk':   { args: [args: { worktreePath: string; filePath: string; hunkIndex: number; lineIndices?: number[] | null; expected?: string | null }]; result: void };
+  'git:unstageHunk': { args: [args: { worktreePath: string; filePath: string; hunkIndex: number; lineIndices?: number[] | null; expected?: string | null }]; result: void };
   'git:commit':      { args: [args: { worktreePath: string; message: string }];              result: void };
-  'git:checkout':    { args: [args: { worktreePath: string; targetRef: string }];            result: void };
+  'git:checkout':    { args: [args: { worktreePath: string; targetRef: string }];            result: CheckoutResult };
   'git:reset':       { args: [args: { worktreePath: string; targetRef: string; mode: 'soft'|'mixed'|'hard' }]; result: void };
   'git:fetch':       { args: [worktreePath: string];                                         result: FetchSummary };
   'git:pull':        { args: [worktreePath: string];                                         result: void };
@@ -279,9 +282,9 @@ export type IpcMap = {
   'git:stagedFileDiff':   { args: [args: { worktreePath: string; file?: string }];            result: string };
   'git:stashCreate': { args: [args: { worktreePath: string; message?: string }];             result: void };
   'git:stashList':   { args: [worktreePath: string];                                         result: StashListResult };
-  'git:stashApply':  { args: [args: { worktreePath: string; ref: string }];                  result: void };
-  'git:stashPop':    { args: [args: { worktreePath: string; ref: string }];                  result: void };
-  'git:stashDrop':   { args: [args: { worktreePath: string; ref: string }];                  result: void };
+  'git:stashApply':  { args: [args: { worktreePath: string; hash: string }];                 result: void };
+  'git:stashPop':    { args: [args: { worktreePath: string; hash: string }];                 result: void };
+  'git:stashDrop':   { args: [args: { worktreePath: string; hash: string }];                 result: void };
   'git:cherryPick':  { args: [args: { worktreePath: string; sha: string }];                  result: void };
   'git:conflictContent': { args: [args: { worktreePath: string; relativePath: string }];      result: ConflictFileContentResult };
   'git:getConfig':   { args: [key: string];                                                  result: string | null };
@@ -338,10 +341,12 @@ export type IpcMap = {
   'agent:launch': { args: [args: { workspacePath: string; worktreePath: string; agentId?: string }]; result: string };
   'agent:test':   { args: [agent: AgentTestInput];                                     result: ToolTestResult };
   'agent:acpAdapterStatus':  { args: [agentId: string];                                result: AcpAdapterStatus | null };
+  'agent:acpAdapterCheckUpdate': { args: [agentId: string, force?: boolean];             result: AcpAdapterUpdateCheck | null };
   'agent:acpAdapterInstall': { args: [npmPackage: string];                             result: void };
   // ── Chat (Integrated agent mode) ─────────────────────────────────────────
   'chat:start':             { args: [args: { worktreePath: string; initialPrompt?: string; agentId?: string }]; result: { sessionId: string; configOptions: ChatConfigOption[] } };
   'chat:send':              { args: [args: { sessionId: string; prompt: string }];                  result: void };
+  'chat:cancel':            { args: [sessionId: string];                                            result: void };
   'chat:stop':              { args: [sessionId: string];                                            result: void };
   'chat:respondPermission': { args: [args: { sessionId: string; requestId: string; optionId: string }]; result: void };
   'chat:setConfigOption':   { args: [args: { sessionId: string; configId: string; value: string | boolean }]; result: ChatConfigOption[] };

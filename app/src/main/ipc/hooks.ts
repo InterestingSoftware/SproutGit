@@ -26,10 +26,11 @@ import type {
   HookUpsertInput,
   HookFileDefinition,
   HookRunOutcome,
+  HookRunRecord,
 } from '@sproutgit/types';
 import { canonicalize } from '@sproutgit/paths';
 import { openWorkspaceDb, eq, type ConfigDb } from '@sproutgit/database';
-import { worktreeMetadata, hookDefinitions, hookDependencies } from '@sproutgit/database/schema/workspace';
+import { worktreeMetadata, hookDefinitions, hookDependencies, hookRuns } from '@sproutgit/database/schema/workspace';
 import { listWorktrees } from '@sproutgit/git/worktrees';
 import { join, basename, normalize } from 'path';
 import { execFile } from 'node:child_process';
@@ -44,6 +45,8 @@ import {
   localHooksFilePath,
   repoHooksFilePath,
   parseHookId,
+  makeHookId,
+  type ReadHooksFileResult,
 } from '../hooks-file.js';
 import { buildHookInput } from '../hook-script.js';
 import { isHookTrusted, trustHook } from '../hooks-trust.js';
@@ -146,24 +149,34 @@ function migrateLegacyLocalHooksIfNeeded(workspacePath: string): void {
   writeLocalHooksFile(workspacePath, converted);
 }
 
-function readLocalHookDefs(workspacePath: string): HookFileDefinition[] {
+function readLocalHooks(workspacePath: string): ReadHooksFileResult {
   migrateLegacyLocalHooksIfNeeded(workspacePath);
-  const { hooks, error } = readHooksFile(localHooksFilePath(workspacePath));
-  if (error) log.warn(`[hooks] failed to parse ${localHooksFilePath(workspacePath)}: ${error}`);
+  const result = readHooksFile(localHooksFilePath(workspacePath));
+  if (result.error) log.warn(`[hooks] failed to parse ${localHooksFilePath(workspacePath)}: ${result.error}`);
+  return result;
+}
+
+/** For callers about to write the file back: refuses if it can't be read, because saving would erase the hooks in it. */
+function readLocalHookDefs(workspacePath: string): HookFileDefinition[] {
+  const { hooks, error } = readLocalHooks(workspacePath);
+  if (error) {
+    throw new Error(`${localHooksFilePath(workspacePath)} can't be read (${error}). Fix the file first, so the hooks in it aren't lost.`);
+  }
   return hooks;
 }
 
 // ── Merged read path (local + repo) ──────────────────────────────────────
 
 export function getEffectiveHooks(workspacePath: string, worktreePath: string | null, configDb: ConfigDb): HookListResult {
-  const localHooks = readLocalHookDefs(workspacePath).map(d => toWorkspaceHook(d, 'local', true));
+  const { hooks: localDefs, error: localFileError } = readLocalHooks(workspacePath);
+  const localHooks = localDefs.map(d => toWorkspaceHook(d, 'local', true));
 
-  if (!worktreePath) return { hooks: localHooks, repoFileError: null };
+  if (!worktreePath) return { hooks: localHooks, localFileError, repoFileError: null };
 
   const { hooks: repoDefs, error: repoFileError } = readHooksFile(repoHooksFilePath(worktreePath));
   const repoHooks = repoDefs.map(d => toWorkspaceHook(d, 'repo', isHookTrusted(configDb, worktreePath, hashHookDefinition(d))));
 
-  return { hooks: [...localHooks, ...repoHooks], repoFileError };
+  return { hooks: [...localHooks, ...repoHooks], localFileError, repoFileError };
 }
 
 /** Enabled, trusted hooks for `worktreePath` matching `trigger` — the set that's actually eligible to execute. */
@@ -204,7 +217,48 @@ async function runHook(args: RunHookArgs, win: BrowserWindow, configDb: ConfigDb
     // ever offers hooks it already filtered to enabled && trusted).
     return { hookId: hook.id, hookName: hook.name, status: 'not_run', errorMessage: 'Repo hook is untrusted — trust it from the app UI before it can run. Trust cannot be granted over MCP.' };
   }
-  return runResolvedHook(hook, args, win);
+  return runAndRecordHook(hook, args, win);
+}
+
+/** The directory a hook runs in, from its execution target. */
+function hookCwd(hook: WorkspaceHook, args: RunHookArgs): string {
+  if (hook.executionTarget === 'workspace') return args.workspacePath;
+  const initiating = args.initiatingWorktreePath;
+  // There may be no initiating worktree, or it may be the one that was just removed.
+  if (hook.executionTarget === 'initiating_worktree' && initiating && existsSync(initiating)) return initiating;
+  return args.worktreePath;
+}
+
+/** Adds a run to the workspace's audit log. Best-effort: a hook's outcome never depends on it. */
+function recordHookRun(hook: WorkspaceHook, args: Omit<RunHookArgs, 'hookId'>, status: HookRunRecord['status'], errorMessage: string | null): void {
+  // A run can outlast its workspace. Opening the DB then would recreate the folder.
+  if (!existsSync(workspaceDbPath(args.workspacePath))) return;
+  try {
+    const db = getWorkspaceDb(args.workspacePath);
+    try {
+      db.insert(hookRuns).values({
+        id: randomUUID(),
+        hookId: hook.id,
+        hookName: hook.name,
+        trigger: args.trigger,
+        worktreePath: args.worktreePath,
+        status,
+        errorMessage,
+        ranAt: new Date(),
+      }).run();
+    } finally {
+      db.close();
+    }
+  } catch (err) {
+    log.warn(`[hooks] failed to record a run of "${hook.name}"`, err);
+  }
+}
+
+async function runAndRecordHook(hook: WorkspaceHook, args: RunHookArgs, win: BrowserWindow): Promise<HookRunOutcome> {
+  const outcome = await runResolvedHook(hook, args, win);
+  const status = outcome.status === 'success' ? 'success' : outcome.status === 'timed_out' ? 'timeout' : 'failure';
+  recordHookRun(hook, args, status, outcome.errorMessage);
+  return outcome;
 }
 
 async function runResolvedHook(hook: WorkspaceHook, args: RunHookArgs, win: BrowserWindow): Promise<HookRunOutcome> {
@@ -299,7 +353,7 @@ async function runResolvedHook(hook: WorkspaceHook, args: RunHookArgs, win: Brow
   };
   sendProgress({ phase: 'start', status: 'running', errorMessage: null });
 
-  const cwd = normalize(args.worktreePath);
+  const cwd = normalize(hookCwd(hook, args));
   const hookShell = hook.shell as WorkspaceHookShell;
   // Resolve the shell enum to a full binary path so node-pty can find it
   // even when Electron's PATH doesn't include the shell's install directory.
@@ -413,6 +467,27 @@ export interface RunTriggerHooksArgs {
 }
 
 /**
+ * Puts every hook after the ones it depends on, otherwise keeping their order.
+ * Dependencies that aren't in `hooks` (disabled, or on another trigger) are ignored.
+ */
+function orderByDependencies(hooks: WorkspaceHook[]): WorkspaceHook[] {
+  const byId = new Map(hooks.map(h => [h.id, h]));
+  const ordered = new Set<WorkspaceHook>();
+  const visiting = new Set<WorkspaceHook>();
+  const visit = (hook: WorkspaceHook) => {
+    if (ordered.has(hook) || visiting.has(hook)) return; // A cycle runs in file order.
+    visiting.add(hook);
+    for (const name of hook.dependsOn) {
+      const dependency = byId.get(makeHookId(hook.source, name));
+      if (dependency) visit(dependency);
+    }
+    ordered.add(hook);
+  };
+  hooks.forEach(visit);
+  return [...ordered];
+}
+
+/**
  * Runs every enabled, trusted hook registered for `args.trigger`, in the
  * worktree context `args.worktreePath` describes. Exported standalone
  * (rather than only reachable via the HOOK_RUN_TRIGGER IPC handler below)
@@ -420,15 +495,20 @@ export interface RunTriggerHooksArgs {
  * both the renderer's worktree:create/worktree:delete IPC calls and the MCP
  * create_worktree/remove_worktree tools go through — can trigger the exact
  * same hook run without a client-side IPC round-trip.
+ *
+ * A hook is skipped if one it depends on failed. When a critical hook fails,
+ * the rest don't run, and for a `before_*` trigger this throws so that the
+ * caller doesn't go ahead with the operation.
  */
 export async function runTriggerHooks(args: RunTriggerHooksArgs, win: BrowserWindow, configDb: ConfigDb): Promise<void> {
   const hooks = getEffectiveHooksForTrigger(args.workspacePath, args.worktreePath, configDb, args.trigger);
+  const failedIds = new Set<string>();
 
   const isSwitchTrigger =
     args.trigger === 'after_worktree_switch' ||
     args.trigger === 'before_worktree_switch';
 
-  for (const hook of hooks) {
+  for (const hook of orderByDependencies(hooks)) {
     // Apply switch-specific source flags — only when a source is known.
     // Use === false (not !) to treat NULL as "allow" for backward compatibility.
     if (isSwitchTrigger && args.source !== undefined) {
@@ -437,21 +517,40 @@ export async function runTriggerHooks(args: RunTriggerHooksArgs, win: BrowserWin
     }
 
     // switchOncePerSession applies to ALL switch hooks regardless of source.
-    // Mark as fired BEFORE awaiting runHook — keepOpen hooks never resolve
-    // their PTY exit promise, so adding after the await would never execute.
+    // Mark as fired BEFORE awaiting the run, so a second switch meanwhile
+    // doesn't start it again.
     if (isSwitchTrigger && hook.switchOncePerSession) {
       const onceKey = `${hook.id}:${args.worktreePath}`;
       if (firedOnceHookIds.has(onceKey)) continue;
       firedOnceHookIds.add(onceKey);
     }
 
-    await runResolvedHook(hook, {
+    const runArgs: RunHookArgs = {
       workspacePath: args.workspacePath,
       hookId: hook.id,
       worktreePath: args.worktreePath,
       trigger: args.trigger,
       initiatingWorktreePath: args.initiatingWorktreePath ?? null,
-    }, win);
+    };
+
+    let failure: string | null = null;
+    const failedDependency = hook.dependsOn.find(name => failedIds.has(makeHookId(hook.source, name)));
+    if (failedDependency !== undefined) {
+      failure = `"${failedDependency}", which it depends on, failed`;
+      recordHookRun(hook, runArgs, 'skipped', failure);
+    } else if (hook.keepOpenOnCompletion) {
+      // Ends when the user closes its terminal, so waiting would hold up the operation.
+      runAndRecordHook(hook, runArgs, win).catch((err: unknown) => log.warn(`[hooks] "${hook.name}" failed to run`, err));
+    } else {
+      const outcome = await runAndRecordHook(hook, runArgs, win);
+      if (outcome.status !== 'success') failure = outcome.errorMessage ?? 'it failed';
+    }
+    if (failure === null) continue;
+
+    failedIds.add(hook.id);
+    if (!hook.critical) continue;
+    if (args.trigger.startsWith('before_')) throw new Error(`Stopped by the critical hook "${hook.name}": ${failure}.`);
+    break;
   }
 
   // After running all hooks: if a worktree is being removed, clear its
@@ -632,32 +731,13 @@ export function registerHookHandlers(configDb: ConfigDb): void {
   }) => {
     const win = BrowserWindow.fromWebContents(_e.sender);
     if (!win) return;
-
-    const source = args.source ?? 'manual';
-    const hooks = getEffectiveHooksForTrigger(args.workspacePath, args.targetWorktreePath, configDb, 'before_worktree_switch');
-
-    for (const hook of hooks) {
-      // Honour switchRunOnCreate / switchRunOnDelete flags.
-      // Use === false (not !) to treat NULL as "allow" for backward compatibility
-      // with hooks created before these columns existed.
-      if (source === 'create' && hook.switchRunOnCreate === false) continue;
-      if (source === 'delete' && hook.switchRunOnDelete === false) continue;
-      // Honour switchOncePerSession: skip if already fired this session for this worktree.
-      // Keyed by hookId:worktreePath so delete+recreate at the same path resets the flag.
-      const onceKey = `${hook.id}:${args.targetWorktreePath}`;
-      if (hook.switchOncePerSession && firedOnceHookIds.has(onceKey)) continue;
-      // Mark as fired BEFORE awaiting runHook — keepOpen hooks never resolve their
-      // PTY exit promise, so adding to the set after the await would never execute.
-      if (hook.switchOncePerSession) firedOnceHookIds.add(onceKey);
-
-      await runResolvedHook(hook, {
-        workspacePath: args.workspacePath,
-        hookId: hook.id,
-        worktreePath: args.targetWorktreePath,
-        trigger: 'before_worktree_switch',
-        initiatingWorktreePath: args.initiatingWorktreePath ?? null,
-      }, win);
-    }
+    await runTriggerHooks({
+      workspacePath: args.workspacePath,
+      trigger: 'before_worktree_switch',
+      worktreePath: args.targetWorktreePath,
+      initiatingWorktreePath: args.initiatingWorktreePath ?? null,
+      source: args.source ?? 'manual',
+    }, win, configDb);
   });
 
   handle(IPC.HOOK_RUN_CREATE, async (_e, args: {
@@ -667,17 +747,12 @@ export function registerHookHandlers(configDb: ConfigDb): void {
   }) => {
     const win = BrowserWindow.fromWebContents(_e.sender);
     if (!win) return;
-
-    const hooks = getEffectiveHooksForTrigger(args.workspacePath, args.newWorktreePath, configDb, 'after_worktree_create');
-    for (const hook of hooks) {
-      await runResolvedHook(hook, {
-        workspacePath: args.workspacePath,
-        hookId: hook.id,
-        worktreePath: args.newWorktreePath,
-        trigger: 'after_worktree_create',
-        initiatingWorktreePath: args.initiatingWorktreePath ?? null,
-      }, win);
-    }
+    await runTriggerHooks({
+      workspacePath: args.workspacePath,
+      trigger: 'after_worktree_create',
+      worktreePath: args.newWorktreePath,
+      initiatingWorktreePath: args.initiatingWorktreePath ?? null,
+    }, win, configDb);
   });
 
   handle(IPC.HOOK_RUN_TRIGGER, async (_e, args: RunTriggerHooksArgs) => {

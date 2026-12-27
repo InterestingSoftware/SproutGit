@@ -113,7 +113,9 @@ export type HooksFile = {
 /** Result of listing every hook (local + repo) visible for a worktree. */
 export type HookListResult = {
   hooks: WorkspaceHook[];
-  /** Parse/validation error for the worktree's sproutgit.hooks.json, if it exists but is invalid. Local-file errors are logged, not surfaced, since the app is the only writer. */
+  /** Parse/validation error for the workspace's local-hooks.json, if it exists but is invalid (e.g. after a hand edit). */
+  localFileError: string | null;
+  /** Parse/validation error for the worktree's sproutgit.hooks.json, if it exists but is invalid. */
   repoFileError: string | null;
 };
 

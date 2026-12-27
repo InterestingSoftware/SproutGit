@@ -52,11 +52,10 @@ function upsertJsonMcpServer(configPath: string, serverName: string, serverConfi
   if (existsSync(configPath)) {
     try {
       parsed = JSON.parse(readFileSync(configPath, 'utf8')) as Record<string, unknown>;
-    } catch {
-      // Malformed existing file — treat as empty rather than clobbering it
-      // silently; the merge below still preserves nothing but at least
-      // doesn't crash the write.
-      parsed = {};
+    } catch (error) {
+      // Writing anyway would replace the user's other servers and settings.
+      const reason = error instanceof Error ? error.message : String(error);
+      throw new Error(`${configPath} isn't valid JSON (${reason}). Fix it first, so its other settings aren't lost.`, { cause: error });
     }
   }
   const existingServers = (parsed['mcpServers'] as Record<string, unknown> | undefined) ?? {};

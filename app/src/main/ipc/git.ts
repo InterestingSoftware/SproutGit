@@ -138,9 +138,10 @@ export function registerGitHandlers(configDb: ConfigDb): void {
     filePath: string;
     hunkIndex: number;
     lineIndices?: number[] | null;
+    expected?: string | null;
   }) => {
     assertWorkingTreePath(args.worktreePath);
-    return stageHunk(args.worktreePath, args.filePath, args.hunkIndex, args.lineIndices);
+    return stageHunk(args.worktreePath, args.filePath, args.hunkIndex, args.lineIndices, args.expected);
   });
 
   handle(IPC.GIT_UNSTAGE_HUNK, async (_e, args: {
@@ -148,9 +149,10 @@ export function registerGitHandlers(configDb: ConfigDb): void {
     filePath: string;
     hunkIndex: number;
     lineIndices?: number[] | null;
+    expected?: string | null;
   }) => {
     assertWorkingTreePath(args.worktreePath);
-    return unstageHunk(args.worktreePath, args.filePath, args.hunkIndex, args.lineIndices);
+    return unstageHunk(args.worktreePath, args.filePath, args.hunkIndex, args.lineIndices, args.expected);
   });
 
   handle(IPC.GIT_COMMIT, async (_e, args: { worktreePath: string; message: string }) => {
@@ -241,19 +243,19 @@ export function registerGitHandlers(configDb: ConfigDb): void {
     return listStashes(worktreePath);
   });
 
-  handle(IPC.GIT_STASH_APPLY, async (_e, args: { worktreePath: string; ref: string }) => {
+  handle(IPC.GIT_STASH_APPLY, async (_e, args: { worktreePath: string; hash: string }) => {
     assertWorkingTreePath(args.worktreePath);
-    return applyStash(args.worktreePath, args.ref);
+    return applyStash(args.worktreePath, args.hash);
   });
 
-  handle(IPC.GIT_STASH_POP, async (_e, args: { worktreePath: string; ref: string }) => {
+  handle(IPC.GIT_STASH_POP, async (_e, args: { worktreePath: string; hash: string }) => {
     assertWorkingTreePath(args.worktreePath);
-    return popStash(args.worktreePath, args.ref);
+    return popStash(args.worktreePath, args.hash);
   });
 
-  handle(IPC.GIT_STASH_DROP, async (_e, args: { worktreePath: string; ref: string }) => {
+  handle(IPC.GIT_STASH_DROP, async (_e, args: { worktreePath: string; hash: string }) => {
     assertWorkingTreePath(args.worktreePath);
-    return dropStash(args.worktreePath, args.ref);
+    return dropStash(args.worktreePath, args.hash);
   });
 
   // ── cherry-pick ───────────────────────────────────────────────────────────

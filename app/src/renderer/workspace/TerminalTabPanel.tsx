@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api.js";
+import { reportError } from "../error-reporting.js";
 import {
   useWorkspaceStore,
   type TerminalLayout,
@@ -211,6 +212,11 @@ export function TerminalTabPanel({
               incomingData={s.pendingData}
               droppedLen={s.droppedLen}
               className="h-full w-full"
+              onOpenLink={(url) => {
+                void api
+                  .openUrl(url)
+                  .catch((err: unknown) => reportError("Failed to open link", err));
+              }}
               // High-frequency (every keystroke/resize) — a toast per
               // failure would be spam, so this is intentionally silent
               // beyond swallowing the rejection to avoid unhandled-

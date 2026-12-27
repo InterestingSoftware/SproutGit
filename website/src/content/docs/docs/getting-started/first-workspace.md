@@ -25,9 +25,9 @@ against your repos.
 
 ## Open Folder
 
-Open a native folder picker and select any local Git repository. This is the
-right choice for a repo you already have checked out that you just want to
-start managing with SproutGit.
+Open a native folder picker and select a SproutGit workspace. If you pick a
+plain Git repository instead, SproutGit leaves it as it is and offers to
+import it, as described below.
 
 ## Import Git Repo
 
@@ -57,8 +57,8 @@ than repeating Clone/Open/Import.
 ## Creating your first worktree
 
 Once a workspace is open, the sidebar shows its worktrees. Click **Create
-worktree**, name a new branch (or pick an existing one), and choose the ref
-to branch from — SproutGit creates the worktree under
+worktree**, name a new branch, and choose the ref to branch from. If the
+branch already exists, it's opened as it is. SproutGit creates the worktree under
 `.sproutgit/worktrees/` and switches to it. From there you get a Commit
 graph, a Changes/diff view, and an integrated terminal scoped to that
 worktree, all without disturbing any other worktree you have open.

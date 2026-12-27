@@ -5,10 +5,23 @@ const { handleMock } = vi.hoisted(() => ({ handleMock: vi.fn() }));
 vi.mock('electron', () => ({ ipcMain: { handle: handleMock } }));
 vi.mock('../../telemetry.js', () => ({ log: { error: vi.fn(), info: vi.fn(), warn: vi.fn() } }));
 
+// The one thing changed about the real helper: how long it waits before
+// taking a tool that hasn't exited to be a GUI app that opened. Every tool here
+// exits by itself, but a busy CI runner can need longer than the real 700ms
+// just to start it, which turned an expected failure into a success.
+vi.mock('../tool-test-helpers.js', async importOriginal => {
+  const real = await importOriginal<typeof import('../tool-test-helpers.js')>();
+  return {
+    ...real,
+    spawnAndConfirmLaunch: (args: Parameters<typeof real.spawnAndConfirmLaunch>[0]) =>
+      real.spawnAndConfirmLaunch({ ...args, confirmAliveMs: 15_000, timeoutMs: 16_000 }),
+  };
+});
+
 import { IPC } from '@sproutgit/types';
 import { registerToolTestHandlers } from '../tool-test.js';
 
-// These tests deliberately do NOT mock node:child_process or tool-test-helpers
+// These tests deliberately do NOT mock node:child_process
 // — the whole point of the "Test" button is that it runs a *real* scenario
 // (a real scratch file / real git repo / real spawned process), so the most
 // meaningful coverage here is exercising that real behavior end-to-end, using

@@ -3,7 +3,7 @@ import { execSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync, realpathSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { convertToBareWithWorktree, DirtyWorkingTreeError, DetachedHeadError } from '../convert.js';
+import { convertToBareWithWorktree, DirtyWorkingTreeError, DetachedHeadError, NotStandaloneRepoError } from '../convert.js';
 import { listWorktrees } from '../worktrees.js';
 
 /** Creates a non-bare git repo with a single commit on the default branch. */
@@ -265,5 +265,20 @@ describe('convertToBareWithWorktree', { timeout: 20_000 }, () => {
     expect(execSync('git config core.bare', { cwd: sourceDir }).toString().trim()).toBe('false');
 
     rmSync(workspaceDir, { recursive: true, force: true });
+  });
+
+  it('refuses a linked worktree and leaves it connected to its repository', async () => {
+    const dir = tempDir('sg-convert-linked-');
+    const mainRepo = join(dir, 'main');
+    const linked = join(dir, 'linked');
+    createNonBareRepo(mainRepo);
+    execSync(`git worktree add -b linked "${linked}"`, { cwd: mainRepo, stdio: 'ignore' });
+
+    await expect(convertToBareWithWorktree(linked, join(linked, '.sproutgit', 'root'), join(linked, '.sproutgit', 'worktrees')))
+      .rejects.toThrow(NotStandaloneRepoError);
+
+    expect(currentBranch(linked)).toBe('linked');
+    expect(readdirSync(linked).sort()).toEqual(['.git', 'README.md']);
+    rmSync(dir, { recursive: true, force: true });
   });
 });

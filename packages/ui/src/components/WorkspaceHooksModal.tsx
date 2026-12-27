@@ -346,6 +346,7 @@ function executionTargetLabel(target: HookExecutionTarget): string {
 export function WorkspaceHooksModal({ open, workspacePath, worktreePath, api, onClose, defaultShell }: Props) {
   const { open: openMenu } = useContextMenu();
   const [hooks, setHooks] = useState<WorkspaceHook[]>([]);
+  const [localFileError, setLocalFileError] = useState<string | null>(null);
   const [repoFileError, setRepoFileError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [editing, setEditing] = useState<{ hook: WorkspaceHook; draft: Draft } | null>(null);
@@ -360,6 +361,7 @@ export function WorkspaceHooksModal({ open, workspacePath, worktreePath, api, on
     try {
       const result = await api.listHooks(workspacePath, worktreePath);
       setHooks(result.hooks);
+      setLocalFileError(result.localFileError);
       setRepoFileError(result.repoFileError);
       return result.hooks;
     } finally {
@@ -635,6 +637,12 @@ export function WorkspaceHooksModal({ open, workspacePath, worktreePath, api, on
           </div>
         </div>
 
+        {localFileError && (
+          <div className="mx-4 mt-3 rounded-lg border border-(--sg-danger) bg-[rgba(220,38,38,0.08)] px-3 py-2 flex items-center gap-2 shrink-0" data-testid="local-hooks-file-error">
+            <ShieldAlert size={14} className="text-(--sg-danger) shrink-0" />
+            <p className="m-0 text-xs text-(--sg-text)">Your local hooks aren't running, because <code>.sproutgit/local-hooks.json</code> can't be read: {localFileError}. Fix the file to bring them back.</p>
+          </div>
+        )}
         {repoFileError && (
           <div className="mx-4 mt-3 rounded-lg border border-(--sg-danger) bg-[rgba(220,38,38,0.08)] px-3 py-2 flex items-center gap-2 shrink-0">
             <ShieldAlert size={14} className="text-(--sg-danger) shrink-0" />

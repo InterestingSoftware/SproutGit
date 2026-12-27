@@ -73,9 +73,34 @@ async function disableBareForWorktree(rootRepoPath: string, worktreePath: string
   await gitForPath(worktreePath).raw(['config', '--worktree', 'core.bare', 'false']);
 }
 
+async function refExists(rootRepoPath: string, fullRef: string): Promise<boolean> {
+  try {
+    await gitForPath(rootRepoPath).raw(['show-ref', '--verify', fullRef]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Creates a new managed worktree branching from `fromRef`.
- * The worktree is placed at `<managedWorktreesPath>/<newBranch>`.
+ * Makes `branch` track the branch of the same name on `origin`, if there is
+ * one and nothing is tracked yet. A bare clone copies every branch without
+ * recording where it came from, which leaves Pull with nothing to pull.
+ */
+async function trackMatchingOriginBranch(rootRepoPath: string, branch: string): Promise<void> {
+  if (!(await refExists(rootRepoPath, `refs/remotes/origin/${branch}`))) return;
+  const git = gitForPath(rootRepoPath);
+  const upstream = await git.raw(['for-each-ref', '--format=%(upstream)', `refs/heads/${branch}`]);
+  if (upstream.trim()) return;
+  await git.raw(['branch', `--set-upstream-to=origin/${branch}`, branch]);
+}
+
+/**
+ * Creates a managed worktree at `<managedWorktreesPath>/<newBranch>`.
+ *
+ * Normally creates the branch from `fromRef`. If the branch already exists it
+ * is checked out as it is, and `fromRef` isn't used. In a repo with no commits
+ * there is nothing to branch from, so the worktree starts an unborn branch.
  */
 export async function createManagedWorktree(
   rootRepoPath: string,
@@ -98,11 +123,24 @@ export async function createManagedWorktree(
   }
 
   return withWorktreeLock(rootRepoPath, async () => {
-    await gitForPath(rootRepoPath).raw(['worktree', 'add', '-b', newBranch, worktreePath, fromRef]);
+    const git = gitForPath(rootRepoPath, { slow: true });
+    const branchExists = await refExists(rootRepoPath, `refs/heads/${newBranch}`);
+    if (branchExists) {
+      await trackMatchingOriginBranch(rootRepoPath, newBranch);
+      await git.raw(['worktree', 'add', worktreePath, newBranch]);
+    } else if ((await git.raw(['for-each-ref', '--count=1'])).trim() === '') {
+      await git.raw(['worktree', 'add', '--orphan', '-b', newBranch, worktreePath]);
+    } else {
+      // Branching off origin/main must not make the new branch track main: Pull
+      // would merge main into it, and Push would refuse. Only track the remote
+      // branch that this one is a local copy of.
+      const isLocalCopy = fromRef.endsWith(`/${newBranch}`) && await refExists(rootRepoPath, `refs/remotes/${fromRef}`);
+      await git.raw(['worktree', 'add', isLocalCopy ? '--track' : '--no-track', '-b', newBranch, worktreePath, fromRef]);
+    }
     await disableBareForWorktree(rootRepoPath, worktreePath);
     // normalize() ensures consistent path separators on all platforms so the
     // returned path matches what listWorktrees() returns (which also normalizes).
-    return { worktreePath: normalize(worktreePath), branch: newBranch, fromRef };
+    return { worktreePath: normalize(worktreePath), branch: newBranch, fromRef: branchExists ? newBranch : fromRef };
   });
 }
 
@@ -135,7 +173,7 @@ export async function createFirstManagedWorktree(
   }
 
   return withWorktreeLock(rootRepoPath, async () => {
-    await gitForPath(rootRepoPath).raw(['worktree', 'add', '--orphan', '-b', newBranch, worktreePath]);
+    await gitForPath(rootRepoPath, { slow: true }).raw(['worktree', 'add', '--orphan', '-b', newBranch, worktreePath]);
     await disableBareForWorktree(rootRepoPath, worktreePath);
     return { worktreePath: normalize(worktreePath), branch: newBranch, fromRef: newBranch };
   });
@@ -164,7 +202,7 @@ export async function addWorktreeForExistingBranch(
   }
 
   return withWorktreeLock(rootRepoPath, async () => {
-    await gitForPath(rootRepoPath).raw(['worktree', 'add', worktreePath, branch]);
+    await gitForPath(rootRepoPath, { slow: true }).raw(['worktree', 'add', worktreePath, branch]);
     await disableBareForWorktree(rootRepoPath, worktreePath);
     return { worktreePath: normalize(worktreePath), branch, fromRef: branch };
   });
