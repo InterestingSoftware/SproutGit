@@ -134,7 +134,7 @@ function WorkspaceInner() {
   const availableShells = useAvailableShells();
 
   // ── Coding agent ──────────────────────────────────────────────────────
-  const { agentConfig, agentConfigured } = useAgentConfig();
+  const { agentRoster, agentConfig, agents, chatAgents } = useAgentConfig();
   useScaffoldKickoff({
     activeWorktree,
     agentConfig,
@@ -373,7 +373,7 @@ function WorkspaceInner() {
     activeWorktree,
     activeTab,
     terminalLayout: terminalManager.terminalLayout,
-    agentConfig,
+    chatAvailable: agentRoster && chatAgents.length > 0,
     sidebarCollapsed,
     setSidebarCollapsed,
     activeConflictCount,
@@ -429,14 +429,14 @@ function WorkspaceInner() {
         icon: <GitBranch size={14} />,
         onSelect: () => void handleWorktreeSwitch(wt),
       }];
-      if (agentConfigured) {
+      for (const agent of agents) {
         items.push({
-          id: `worktree-agent:${wt.path}`,
-          label: `Launch Agent in ${label}`,
+          id: `worktree-agent:${agent.id}:${wt.path}`,
+          label: `Launch ${agent.name} in ${label}`,
           group: 'Worktrees',
-          keywords: wt.path,
+          keywords: `agent ${wt.path}`,
           icon: <Bot size={14} />,
-          onSelect: () => void terminalManager.launchAgent(wt.path, agentConfig?.id),
+          onSelect: () => void terminalManager.launchAgent(wt.path, agent.id),
         });
       }
       items.push({
@@ -480,7 +480,7 @@ function WorkspaceInner() {
         else useWorkspaceStore.setState({ activeTab: 'terminal' });
       },
     }] : []),
-    ...(activeWorktree && agentConfig?.mode === 'integrated' ? [{
+    ...(activeWorktree && chatAgents.length > 0 ? [{
       id: 'nav-chat',
       label: 'Go to Chat',
       group: 'Navigate',
@@ -629,11 +629,11 @@ function WorkspaceInner() {
             onOpenRunHookModal={(wt) => setRunHookTarget(wt)}
             onRunCreateHooks={(wt) => void runCreateHooksFor(wt)}
             onDeleteWorktree={(wt) => setDeleteTarget(wt)}
-            agentConfigured={agentConfigured}
+            agents={agents}
             worktreesWithLiveAgent={worktreesWithLiveAgent}
             attentionByWorktree={attentionByWorktree}
             onJumpToAttention={handleJumpToAttention}
-            onLaunchAgent={(wtPath) => void terminalManager.launchAgent(wtPath, agentConfig?.id)}
+            onLaunchAgent={(wtPath, agentId) => void terminalManager.launchAgent(wtPath, agentId)}
             onCreatePr={(wt) => setCreatePrTarget(wt)}
             onOpenPrDetails={(wt) => setPrDetailsTarget(wt)}
           />
@@ -686,7 +686,7 @@ function WorkspaceInner() {
                   ? ` (${terminalManager.visibleSessions.length})`
                   : ""}
               </button>
-              {agentConfig?.mode === "integrated" && (
+              {chatAgents.length > 0 && (
                 <button
                   className={tabCls(activeTab === "chat", !activeWorktree)}
                   onClick={() => {
@@ -884,8 +884,8 @@ function WorkspaceInner() {
                   {/* Chat tab (Integrated AI agent mode) */}
                   {activeTab === "chat" &&
                     activeWorktree &&
-                    agentConfig?.mode === "integrated" && (
-                      <ChatPanel worktreePath={activeWorktree.path} />
+                    chatAgents.length > 0 && (
+                      <ChatPanel worktreePath={activeWorktree.path} agents={chatAgents} />
                     )}
 
                   {/* Files tab */}

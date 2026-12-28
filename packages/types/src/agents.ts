@@ -67,6 +67,8 @@ export type AcpHandshakeInfo = {
 export type AgentTerminalLaunchEvent = {
   terminalId: string;
   cwd: string;
+  agentId: string;
+  agentName: string;
 };
 
 /** A recognized agent CLI preset shown as a quick-pick button in Settings. */
@@ -145,13 +147,43 @@ export function isAcpCapableCommand(command: string): boolean {
   return ACP_CAPABLE_TOKENS.includes(commandBasename(command));
 }
 
-/** The lowercased basename of a command, without wrapping quotes. */
+/** The lowercased basename of a command, without wrapping quotes or a Windows executable extension. */
 export function commandBasename(command: string): string {
   const trimmed = command.trim().replace(/^["']|["']$/g, '');
-  return trimmed.split(/[\\/]/).pop()?.toLowerCase() ?? '';
+  return trimmed.split(/[\\/]/).pop()?.toLowerCase().replace(/\.(exe|cmd|bat)$/, '') ?? '';
 }
 
 /** Whether a roster agent can be used by features that talk to agents over ACP. */
 export function agentSupportsAcp(agent: Pick<AgentRosterEntry, 'command' | 'acp'>): boolean {
   return isAcpCapableCommand(agent.command) || (agent.acp && agent.command.trim() !== '');
+}
+
+/** Whether an agent can be picked in the Chat tab. */
+export function agentSupportsChat(agent: Pick<AgentRosterEntry, 'command' | 'acp' | 'mode'>): boolean {
+  return agent.mode === 'integrated' && agentSupportsAcp(agent);
+}
+
+/**
+ * Numbers agents that share a name ("Claude Code", "Claude Code 2"), so they
+ * can be told apart in menus. The first keeps its name, and a number that
+ * another agent already uses is skipped.
+ */
+export function withUniqueAgentNames(roster: AgentRoster): AgentRoster {
+  const key = (name: string) => name.trim().toLowerCase();
+  const taken = new Set(roster.agents.map(a => key(a.name)));
+  const seen = new Set<string>();
+  const agents = roster.agents.map(agent => {
+    if (!seen.has(key(agent.name))) {
+      seen.add(key(agent.name));
+      return agent;
+    }
+    const base = agent.name.trim() || 'Agent';
+    let n = 2;
+    while (taken.has(key(`${base} ${n}`))) n++;
+    const name = `${base} ${n}`;
+    taken.add(key(name));
+    seen.add(key(name));
+    return { ...agent, name };
+  });
+  return { ...roster, agents };
 }

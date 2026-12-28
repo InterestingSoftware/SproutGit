@@ -224,11 +224,11 @@ export function useTerminalManager(params: {
               cwd,
               label: makeTerminalLabel(
                 s.terminalSessions.filter((sess) => sess.cwd === cwd),
-                "AI Agent",
+                event.agentName,
               ),
               pendingData: "",
               droppedLen: 0,
-              agentId: "agent",
+              agentId: event.agentId,
             },
           ],
           activeTerminalId: event.terminalId,

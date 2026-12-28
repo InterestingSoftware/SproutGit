@@ -48,7 +48,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   if (method === 'session/prompt') {
     promptId = id;
     const prompt = params.prompt[0].text;
-    say("I'll check what's here first.");
+    say(process.env.E2E_AGENT_SAYS || "I'll check what's here first.");
     run('node -v && pnpm -v', 'v24.24.0\\n11.21.3');
     write(process.cwd() + '/package.json', '{\\n  "name": "release-notes",\\n  "private": true\\n}\\n');
     write(process.cwd() + '/src/main.ts', "import { readFile } from 'node:fs/promises';\\n");
@@ -78,7 +78,10 @@ describe('agent chat', () => {
     testRepo = createTestRepo('agent-chat');
     await browser.execute((script: string) => {
       return (window as unknown as { api: { saveAgentRoster: (r: unknown) => Promise<void> } }).api.saveAgentRoster({
-        agents: [{ id: 'e2e-chat-agent', name: 'E2E Chat Agent', command: 'node', args: ['-e', script], env: {}, mode: 'integrated', acp: true }],
+        agents: [
+          { id: 'e2e-chat-agent', name: 'E2E Chat Agent', command: 'node', args: ['-e', script], env: {}, mode: 'integrated', acp: true },
+          { id: 'e2e-other-agent', name: 'Other Agent', command: 'node', args: ['-e', script], env: { E2E_AGENT_SAYS: 'Hello from the other agent.' }, mode: 'integrated', acp: true },
+        ],
         defaultAgentId: 'e2e-chat-agent',
       }).then(() => undefined, (e: unknown) => String(e));
     }, AGENT_SCRIPT);
@@ -144,6 +147,22 @@ describe('agent chat', () => {
     await $('[data-testid="btn-chat-permission-option"]').click();
     await expect($('[data-testid="chat-permission-request"]')).not.toExist();
     await expect($('//*[@data-testid="chat-message" and contains(., "Answer: allow")]')).toBeDisplayed();
+    await assertNoErrors();
+  });
+
+  it('switches to another agent, which starts a new conversation', async () => {
+    const assertNoErrors = monitorErrors();
+    await sendMessage('set up the project');
+    await expect($('[data-testid="chat-note"]')).toHaveText(/^Finished in/);
+
+    await $('[data-testid="btn-chat-agent"]').click();
+    await $('[data-testid="context-menu"]').$('button=Other Agent').click();
+    await expect($('[data-testid="btn-chat-agent"]')).toHaveText('Other Agent');
+    await expect($('//*[@data-testid="chat-note" and contains(., "Switched to Other Agent")]')).toBeDisplayed();
+
+    await sendMessage('carry on');
+    await expect($('//*[@data-testid="chat-message" and contains(., "Hello from the other agent.")]')).toBeDisplayed();
+    await expect($('[data-testid="chat-error"]')).not.toExist();
     await assertNoErrors();
   });
 

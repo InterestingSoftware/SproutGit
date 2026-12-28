@@ -30,7 +30,8 @@ custom command.
 
 ## AI
 
-- **AI Agent** — the coding agent SproutGit launches for you. See
+- **AI agents** — the coding agents SproutGit can launch or chat with, and
+  which one is the default. See
   [Setting up a coding agent](/docs/guides/coding-agents/) for presets,
   custom commands, and Terminal vs. Integrated mode.
 - **AI Commit Messages** — which of your agents drafts commit messages from

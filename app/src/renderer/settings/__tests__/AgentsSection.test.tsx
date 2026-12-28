@@ -7,6 +7,7 @@ import type { AcpAdapterStatus, AcpAdapterUpdateCheck, AgentInvocationMode, Agen
 const { apiMock } = vi.hoisted(() => ({
   apiMock: {
     getAgentRoster: vi.fn(),
+    saveAgentRoster: vi.fn(),
     getAcpAdapterStatus: vi.fn(),
     checkAcpAdapterUpdate: vi.fn(),
     installAcpAdapter: vi.fn(),
@@ -104,5 +105,37 @@ describe('AgentsSection ACP adapter', () => {
 
     await userEvent.click(screen.getByTestId('agent-row-btn-check-acp-adapter'));
     expect(apiMock.checkAcpAdapterUpdate).toHaveBeenLastCalledWith('a', true);
+  });
+});
+
+describe('AgentsSection roster', () => {
+  beforeEach(() => {
+    apiMock.saveAgentRoster.mockResolvedValue(undefined);
+    apiMock.getAcpAdapterStatus.mockResolvedValue(null);
+    apiMock.checkAcpAdapterUpdate.mockResolvedValue(null);
+    apiMock.getAgentRoster.mockResolvedValue(roster('integrated'));
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  it('numbers another copy of the same agent', async () => {
+    const onToast = vi.fn();
+    render(<AgentsSection onToast={onToast} />);
+    await userEvent.click(await screen.findByTestId('btn-add-preset-claude-code'));
+    await waitFor(() => expect(onToast).toHaveBeenCalledWith('Claude Code 2 added', 'success'));
+    const saved = apiMock.saveAgentRoster.mock.calls[0]![0] as AgentRoster;
+    expect(saved.agents.map(a => a.name)).toEqual(['Claude Code', 'Claude Code 2']);
+  });
+
+  it('says which arguments Chat leaves out', async () => {
+    render(<AgentsSection onToast={vi.fn()} />);
+    await userEvent.click(await screen.findByTestId('agent-row-btn-edit'));
+    await userEvent.type(screen.getByTestId('agent-row-input-custom'), ' --model opus');
+    expect(screen.queryByTestId('agent-row-ignored-args')).toBeNull();
+    await userEvent.type(screen.getByTestId('agent-row-input-custom'), ' --continue');
+    expect(screen.getByTestId('agent-row-ignored-args').textContent).toBe('Only used in a terminal, not in Chat: --continue');
   });
 });

@@ -117,6 +117,16 @@ describe('agent roster', () => {
     expect(roster).toEqual(getDefaultAgentRoster());
   });
 
+  it('numbers agents that already share a name, on reading and on saving', () => {
+    const agent = (id: string) => ({ id, name: 'Claude Code', command: 'claude', args: [], env: {}, mode: 'integrated' as const, acp: true });
+    const stored = { agents: [agent('a'), agent('b')], defaultAgentId: 'a' };
+    db.insert(settings).values({ key: 'agentRoster', value: JSON.stringify(stored) }).run();
+    expect(getAgentRoster(db).agents.map(a => a.name)).toEqual(['Claude Code', 'Claude Code 2']);
+
+    saveAgentRoster(db, { ...stored, agents: [...stored.agents, agent('c')] });
+    expect(getAgentRoster(db).agents.map(a => a.name)).toEqual(['Claude Code', 'Claude Code 2', 'Claude Code 3']);
+  });
+
   it('rejects saving an empty roster', () => {
     expect(() => saveAgentRoster(db, { agents: [], defaultAgentId: '' })).toThrow();
   });

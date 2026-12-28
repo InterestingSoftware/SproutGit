@@ -10,6 +10,8 @@ import { applyTranscriptEvent, endTurn, formatElapsed, type TranscriptItem } fro
  */
 export type ChatConversation = {
   sessionId: string | null;
+  /** The agent picked for this conversation, or null to use the default one. Fixed once it starts, even if the default changes. */
+  agentId: string | null;
   items: TranscriptItem[];
   /** The message being written. */
   draft: string;
@@ -30,6 +32,7 @@ export type ChatConversation = {
 
 const EMPTY: ChatConversation = {
   sessionId: null,
+  agentId: null,
   items: [],
   draft: '',
   busySince: null,
@@ -135,14 +138,37 @@ export function setChatDraft(worktreePath: string, draft: string): void {
   update(worktreePath, () => ({ draft }));
 }
 
-/** Sends `text` to the worktree's agent, starting it if needed. Does nothing while a turn is running. */
-export async function sendChatMessage(worktreePath: string, text: string): Promise<void> {
+/**
+ * Hands the worktree's chat to another agent. A running one is closed, and
+ * since the new one can't see what was said before, a note marks where it
+ * takes over. Does nothing while a turn is running.
+ */
+export function setChatAgent(worktreePath: string, agent: { id: string; name: string }): void {
+  const { busySince, sessionId, items } = read(worktreePath);
+  if (busySince !== null) return;
+  if (sessionId) void api.chatStop(sessionId).catch(() => undefined);
+  update(worktreePath, () => ({
+    agentId: agent.id,
+    sessionId: null,
+    configOptions: [],
+    error: null,
+    items: items.length > 0
+      // Trying out several agents before writing leaves only the last one's note.
+      ? [...items.filter((item, i) => i !== items.length - 1 || item.type !== 'note' || !item.agentSwitch),
+          { type: 'note', id: newId(), text: `Switched to ${agent.name}. It starts a new conversation and can’t see the messages above.`, agentSwitch: true }]
+      : items,
+  }));
+}
+
+/** Sends `text` to the worktree's agent, starting `agentId` if none is running. Does nothing while a turn is running. */
+export async function sendChatMessage(worktreePath: string, text: string, agentId: string): Promise<void> {
   const prompt = text.trim();
   const { busySince, sessionId, startGeneration } = read(worktreePath);
   if (!prompt || busySince !== null) return;
   ensureSubscribed();
   update(worktreePath, chat => ({
     error: null,
+    ...(sessionId ? {} : { agentId }),
     items: [...chat.items, { type: 'user', id: newId(), text: prompt }],
     busySince: Date.now(),
   }));
@@ -151,7 +177,7 @@ export async function sendChatMessage(worktreePath: string, text: string): Promi
       await api.chatSend({ sessionId, prompt });
       return;
     }
-    const started = await api.chatStart({ worktreePath, initialPrompt: prompt });
+    const started = await api.chatStart({ worktreePath, initialPrompt: prompt, agentId });
     if (read(worktreePath).startGeneration !== startGeneration) {
       void api.chatStop(started.sessionId).catch(() => undefined);
       return;

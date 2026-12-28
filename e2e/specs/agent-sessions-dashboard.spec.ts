@@ -99,7 +99,7 @@ describe('agent sessions dashboard', () => {
     // Panel closes and the terminal tab for the agent session is now focused.
     await expect($('[data-testid="agent-sessions-panel"]')).not.toBeDisplayed();
     await expect(
-      $('[data-testid="terminal-session-tab"][data-session-label="AI Agent"][aria-selected="true"]')
+      $('[data-testid="terminal-session-tab"][data-session-label="node"][aria-selected="true"]')
     ).toBeDisplayed();
 
     await assertNoErrors();
@@ -135,7 +135,7 @@ describe('agent sessions dashboard', () => {
 
     await expect($(`[data-testid="worktree-item"][data-branch="${firstBranch}"][data-active="true"]`)).toBeDisplayed();
     await expect(
-      $('[data-testid="terminal-session-tab"][data-session-label="AI Agent"][aria-selected="true"]')
+      $('[data-testid="terminal-session-tab"][data-session-label="node"][aria-selected="true"]')
     ).toBeDisplayed();
 
     await assertNoErrors();

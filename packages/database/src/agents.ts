@@ -1,5 +1,5 @@
 import type { AgentConfig, AgentRoster, AgentRosterEntry } from '@sproutgit/types';
-import { isAcpCapableCommand } from '@sproutgit/types';
+import { isAcpCapableCommand, withUniqueAgentNames } from '@sproutgit/types';
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { ConfigDb } from './config-db.js';
@@ -105,7 +105,8 @@ function rosterFromLegacyConfig(config: AgentConfig): AgentRoster {
 export function getAgentRoster(db: ConfigDb): AgentRoster {
   const rosterRow = db.select().from(settings).where(eq(settings.key, AGENT_ROSTER_KEY)).get();
   const parsedRoster = rosterRow ? parseStoredRoster(rosterRow.value) : null;
-  if (parsedRoster) return parsedRoster;
+  // Rosters saved by older versions can hold several agents with the same name.
+  if (parsedRoster) return withUniqueAgentNames(parsedRoster);
 
   const legacyRow = db.select().from(settings).where(eq(settings.key, LEGACY_AGENT_CONFIG_KEY)).get();
   const legacyConfig = legacyRow ? parseLegacyConfig(legacyRow.value) : null;
@@ -119,10 +120,11 @@ export function saveAgentRoster(db: ConfigDb, roster: AgentRoster): void {
   if (!isAgentRoster(roster)) {
     throw new Error('Invalid agent roster: must contain at least one agent, and defaultAgentId must reference one of them.');
   }
+  const value = JSON.stringify(withUniqueAgentNames(roster));
   db
     .insert(settings)
-    .values({ key: AGENT_ROSTER_KEY, value: JSON.stringify(roster) })
-    .onConflictDoUpdate({ target: settings.key, set: { value: JSON.stringify(roster) } })
+    .values({ key: AGENT_ROSTER_KEY, value })
+    .onConflictDoUpdate({ target: settings.key, set: { value } })
     .run();
 }
 

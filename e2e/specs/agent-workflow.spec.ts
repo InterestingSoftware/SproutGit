@@ -26,14 +26,14 @@ const TEST_AGENT_ROSTER = {
   defaultAgentId: TEST_AGENT_ID,
 };
 
-async function seedTestAgent(): Promise<void> {
+async function seedAgents(agentRoster: unknown): Promise<void> {
   await browser.execute(
     (roster: unknown) => {
       return (window as unknown as { api: { saveAgentRoster: (r: unknown) => Promise<void> } })
         .api.saveAgentRoster(roster)
         .then(() => undefined, (e: unknown) => String(e));
     },
-    TEST_AGENT_ROSTER
+    agentRoster
   );
 }
 
@@ -51,7 +51,7 @@ describe('agent launch workflow', () => {
 
   beforeEach(async () => {
     testRepo = createTestRepo('agent-launch');
-    await seedTestAgent();
+    await seedAgents(TEST_AGENT_ROSTER);
   });
 
   afterEach(async () => {
@@ -67,7 +67,7 @@ describe('agent launch workflow', () => {
     await $('[data-testid="btn-launch-agent"]').click();
 
     await expect(
-      $('[data-testid="terminal-session-tab"][data-session-label="AI Agent"]')
+      $('[data-testid="terminal-session-tab"][data-session-label="E2E Test Agent"]')
     ).toBeDisplayed();
     await expect($('[data-testid="agent-badge"]')).toBeDisplayed();
 
@@ -80,7 +80,7 @@ describe('agent launch workflow', () => {
 
     await $('[data-testid="btn-launch-agent"]').click();
     await expect(
-      $('[data-testid="terminal-session-tab"][data-session-label="AI Agent"]')
+      $('[data-testid="terminal-session-tab"][data-session-label="E2E Test Agent"]')
     ).toBeDisplayed();
 
     // Give the PTY a moment to run `echo` and flush its output to xterm's buffer.
@@ -105,6 +105,24 @@ describe('agent launch workflow', () => {
     await assertNoErrors();
   });
 
+  it('asks which agent to launch when there are several, and names the tab after it', async () => {
+    const assertNoErrors = monitorErrors();
+    const [agent] = TEST_AGENT_ROSTER.agents;
+    // Both have the same name, as two clicks on a preset used to leave them.
+    await seedAgents({ ...TEST_AGENT_ROSTER, agents: [agent, { ...agent, id: 'e2e-second-agent' }] });
+    await gotoHash(`/workspace?path=${encodeURIComponent(testRepo)}`);
+
+    await $('[data-testid="btn-launch-agent"]').click();
+    const menu = $('[data-testid="context-menu"]');
+    await expect(menu).toHaveText('Launch E2E Test Agent (default)\nLaunch E2E Test Agent 2');
+    await menu.$('button=Launch E2E Test Agent 2').click();
+
+    await expect(
+      $('[data-testid="terminal-session-tab"][data-session-label="E2E Test Agent 2"]')
+    ).toBeDisplayed();
+    await assertNoErrors();
+  });
+
   it('clears the agent badge once the session is closed', async () => {
     const assertNoErrors = monitorErrors();
     await gotoHash(`/workspace?path=${encodeURIComponent(testRepo)}`);
@@ -112,7 +130,7 @@ describe('agent launch workflow', () => {
     await $('[data-testid="btn-launch-agent"]').click();
     await expect($('[data-testid="agent-badge"]')).toBeDisplayed();
 
-    await $('//button[@title="Close AI Agent"]').click();
+    await $('//button[@title="Close E2E Test Agent"]').click();
 
     await expect($('[data-testid="agent-badge"]')).not.toBeDisplayed();
     await assertNoErrors();
@@ -124,7 +142,7 @@ describe('agent settings', () => {
 
   beforeEach(async () => {
     testRepo = createTestRepo('agent-settings');
-    await seedTestAgent();
+    await seedAgents(TEST_AGENT_ROSTER);
   });
 
   afterEach(async () => {

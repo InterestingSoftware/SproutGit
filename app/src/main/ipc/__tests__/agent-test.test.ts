@@ -14,7 +14,7 @@ vi.mock('../terminal.js', () => ({ manager: { spawn: vi.fn() }, sessionWindows: 
 
 import { IPC } from '@sproutgit/types';
 import { openConfigDb, type ConfigDb } from '@sproutgit/database';
-import { registerAgentHandlers, commandSupportsIntegratedMode, getAcpLaunchSpec, getAcpLaunchSpecForAgent } from '../agents.js';
+import { registerAgentHandlers, commandSupportsIntegratedMode, getAcpLaunchSpec, getAcpLaunchSpecForAgent, resolveAcpLaunchEnv } from '../agents.js';
 
 // These tests deliberately do NOT mock node:child_process or
 // tool-test-helpers -- same rationale as tool-test.test.ts: the whole point
@@ -49,10 +49,9 @@ describe('commandSupportsIntegratedMode', () => {
     expect(commandSupportsIntegratedMode('/usr/local/bin/claude')).toBe(true);
     // A path containing spaces needs quoting for splitCommand to treat it as
     // one token (see splitCommand's own doc comment) -- same as any other
-    // configured tool command in this app. Note the basename check doesn't
-    // strip a .exe extension, matching how a Windows user would actually
-    // configure this (without the extension, relying on PATHEXT/`where`).
+    // configured tool command in this app.
     expect(commandSupportsIntegratedMode('"C:\\Program Files\\claude\\claude"')).toBe(true);
+    expect(commandSupportsIntegratedMode('C:\\Users\\me\\.local\\bin\\claude.exe')).toBe(true);
   });
 
   it('recognizes every ACP-capable preset CLI, case-insensitively', () => {
@@ -76,24 +75,37 @@ describe('getAcpLaunchSpec', () => {
     expect(getAcpLaunchSpec('', [])).toBeNull();
   });
 
-  it('spawns the separate claude-agent-acp adapter for Claude Code, ignoring configured args', () => {
-    expect(getAcpLaunchSpec('claude', ['--dangerously-skip-permissions'])).toEqual({
+  it('spawns the separate claude-agent-acp adapter for Claude Code, with the configured args as session options', () => {
+    expect(getAcpLaunchSpec('claude', ['--model', 'opus', '--dangerously-skip-permissions'])).toEqual({
       bin: 'claude-agent-acp',
       args: [],
       label: 'Claude Code',
       npmPackage: '@agentclientprotocol/claude-agent-acp',
       approxSizeMb: 220,
+      claudeOptions: { model: 'opus' },
+      startMode: 'bypassPermissions',
     });
   });
 
-  it('spawns the separate codex-acp adapter for Codex CLI, ignoring configured args', () => {
+  it('spawns the separate codex-acp adapter for Codex CLI, with the configured args as config', () => {
     expect(getAcpLaunchSpec('codex', ['--model', 'o3'])).toEqual({
       bin: 'codex-acp',
       args: [],
       label: 'Codex CLI',
       npmPackage: '@agentclientprotocol/codex-acp',
       approxSizeMb: 245,
+      env: { CODEX_CONFIG: '{"model":"o3"}' },
     });
+  });
+
+  it("points an adapter at the user's own CLI only when the command is a path", async () => {
+    const own = join(process.cwd(), 'claude');
+    const spec = getAcpLaunchSpec(own, [])!;
+    expect(spec.customCli).toEqual({ path: own, envVar: 'CLAUDE_CODE_EXECUTABLE' });
+    await expect(resolveAcpLaunchEnv(spec, {})).rejects.toThrow(`Couldn't find "${own}"`);
+    await expect(resolveAcpLaunchEnv(spec, { CLAUDE_CODE_EXECUTABLE: '/theirs' })).resolves.toEqual({});
+    await expect(resolveAcpLaunchEnv({ ...spec, customCli: { path: process.execPath, envVar: 'CODEX_PATH' } }, {})).resolves.toEqual({ CODEX_PATH: process.execPath });
+    expect(getAcpLaunchSpec('codex', [])).not.toHaveProperty('customCli');
   });
 
   it('appends --acp to the configured Gemini CLI command', () => {

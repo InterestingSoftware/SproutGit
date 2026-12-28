@@ -7,7 +7,8 @@ vi.mock('../../telemetry.js', () => ({ log: { error: vi.fn(), info: vi.fn(), war
 // agents.ts pulls in the PTY manager, which these tests never use.
 vi.mock('../terminal.js', () => ({ manager: { spawn: vi.fn() }, sessionWindows: new Map() }));
 
-import { runAgentPrompt } from '../acp-agent.js';
+import { oneShotSessionMeta, runAgentPrompt } from '../acp-agent.js';
+import { getAcpLaunchSpec } from '../agents.js';
 
 // Runs a real agent process over real stdio, like chat-acp-integration.test.ts.
 const FIXTURE = join(process.cwd(), 'src/main/ipc/__tests__/fixtures/one-shot-acp-agent.mjs');
@@ -34,6 +35,11 @@ describe('runAgentPrompt', { timeout: 15_000 }, () => {
       mcpServers: [],
       _meta: { claudeCode: { options: { tools: [], persistSession: false } } },
     });
+  });
+
+  it("takes the model and effort from Claude Code's arguments, but nothing that could give it tools", () => {
+    const spec = getAcpLaunchSpec('claude', ['--model', 'haiku', '--effort', 'low', '--allowedTools', 'Bash', '--mcp-config', 'x.json', '--tools', 'Bash'])!;
+    expect(oneShotSessionMeta(spec)).toEqual({ claudeCode: { options: { model: 'haiku', effort: 'low', tools: [], persistSession: false } } });
   });
 
   it('turns down permission requests', async () => {

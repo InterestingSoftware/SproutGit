@@ -249,8 +249,8 @@ type Props = {
   creatingWorktree: boolean;
   pendingCreationBranch: string | null;
   updateState: UpdateState;
-  /** Whether an AI agent command is configured (Settings → AI) — gates the launch button/menu item. */
-  agentConfigured: boolean;
+  /** Agents that can be launched (Settings → AI), the default one first. Empty hides the launch button and menu items. */
+  agents: { id: string; name: string }[];
   worktreesWithLiveAgent: Set<string>;
   /** Live session attention state (working/awaiting-permission/awaiting-input/finished/failed), keyed by worktree path — see useSessionAttention(). */
   attentionByWorktree: Record<string, SessionAttention[]>;
@@ -275,7 +275,7 @@ type Props = {
   onOpenRunHookModal: (wt: WorktreeInfo) => void;
   onRunCreateHooks: (wt: WorktreeInfo) => void;
   onDeleteWorktree: (wt: WorktreeInfo) => void;
-  onLaunchAgent: (worktreePath: string) => void;
+  onLaunchAgent: (worktreePath: string, agentId: string) => void;
   onCreatePr: (wt: WorktreeInfo) => void;
   onOpenPrDetails: (wt: WorktreeInfo) => void;
 };
@@ -374,7 +374,7 @@ export function WorktreeSidebar({
   creatingWorktree,
   pendingCreationBranch,
   updateState,
-  agentConfigured,
+  agents,
   worktreesWithLiveAgent,
   attentionByWorktree,
   onJumpToAttention,
@@ -411,14 +411,11 @@ export function WorktreeSidebar({
   }, []);
 
   function agentMenuItems(worktreePath: string) {
-    if (!agentConfigured) return [];
-    return [
-      {
-        label: "Launch AI Agent",
-        icon: <Bot size={14} />,
-        onClick: () => onLaunchAgent(worktreePath),
-      },
-    ];
+    return agents.map((agent, i) => ({
+      label: `Launch ${agent.name}${agents.length > 1 && i === 0 ? " (default)" : ""}`,
+      icon: <Bot size={14} />,
+      onClick: () => onLaunchAgent(worktreePath, agent.id),
+    }));
   }
 
   function prMenuItems(wt: WorktreeInfo) {
@@ -898,16 +895,18 @@ export function WorktreeSidebar({
                 <div
                   className={`flex shrink-0 items-center gap-0.5 transition-opacity ${isRowBusy ? "pointer-events-none opacity-0" : "opacity-0 group-hover:opacity-100"} ${isActive && !isRowBusy ? "opacity-100" : ""}`}
                 >
-                  {agentConfigured && (
+                  {agents[0] && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onLaunchAgent(row.wt.path);
+                        if (agents.length > 1) contextMenu.open(e, agentMenuItems(row.wt.path));
+                        else onLaunchAgent(row.wt.path, agents[0]!.id);
                       }}
                       className="sg-launch-agent-btn rounded p-1 text-(--sg-text-dim) hover:bg-(--sg-surface) hover:text-(--sg-primary) border-none cursor-pointer bg-transparent"
-                      title="Launch AI Agent"
-                      aria-label="Launch AI Agent"
+                      title={agents.length > 1 ? "Launch an AI agent…" : `Launch ${agents[0].name}`}
+                      aria-label={agents.length > 1 ? "Launch an AI agent" : `Launch ${agents[0].name}`}
+                      aria-haspopup={agents.length > 1 ? "menu" : undefined}
                       data-testid="btn-launch-agent"
                     >
                       <Bot size={13} />

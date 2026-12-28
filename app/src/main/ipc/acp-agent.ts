@@ -23,7 +23,7 @@ import {
   type StopReason,
 } from '@agentclientprotocol/sdk';
 import type { AgentRosterEntry } from '@sproutgit/types';
-import { getAcpLaunchSpecForAgent } from './agents.js';
+import { getAcpLaunchSpecForAgent, resolveAcpLaunchEnv, type AcpPresetInfo } from './agents.js';
 import { acpBinMissingMessage, resolveAcpAdapterBin } from './acp-adapters.js';
 import { resolveCommandPath } from './tool-test-helpers.js';
 
@@ -34,6 +34,7 @@ const EXIT_REASON_GRACE_MS = 500;
 const AUTH_REQUIRED_CODE = -32000;
 
 export type AcpAgentProcess = {
+  spec: AcpPresetInfo;
   child: ChildProcessWithoutNullStreams;
   stream: ReturnType<typeof ndJsonStream>;
   /** Rejects with the agent's stderr (or exit code) once the process fails to start or exits. Never resolves. */
@@ -52,11 +53,13 @@ export async function spawnAcpAgent(agent: AgentRosterEntry, cwd: string, userDa
     throw new Error(acpBinMissingMessage(spec));
   }
 
+  const launchEnv = await resolveAcpLaunchEnv(spec, agent.env);
+
   // spawn() itself can throw synchronously for a bad binary on some
   // platforms; that rejects this call like any other startup failure.
   const child = spawn(resolvedBin, spec.args, {
     cwd,
-    env: { ...process.env, ...agent.env },
+    env: { ...process.env, ...launchEnv, ...agent.env },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
 
@@ -69,7 +72,7 @@ export async function spawnAcpAgent(agent: AgentRosterEntry, cwd: string, userDa
   });
   exited.catch(() => undefined);
 
-  return { child, stream: ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)), exited };
+  return { spec, child, stream: ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)), exited };
 }
 
 /**
@@ -120,7 +123,13 @@ export function describeEarlyStop(stopReason: StopReason): string | null {
  * Other agents ignore this key; for them, and for any tool that asks first,
  * runAgentPrompt() turns down every permission request.
  */
-const ONE_SHOT_SESSION_META = { claudeCode: { options: { tools: [], persistSession: false } } };
+const ONE_SHOT_CLAUDE_OPTIONS = { tools: [], persistSession: false };
+
+/** Of the user's own arguments, only the model and effort apply here: others could hand tools back to the agent. */
+export function oneShotSessionMeta({ claudeOptions }: AcpPresetInfo): Record<string, unknown> {
+  const { model, effort } = claudeOptions ?? {};
+  return { claudeCode: { options: { ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...ONE_SHOT_CLAUDE_OPTIONS } } };
+}
 
 /** Asks `agent` a single question over ACP and returns the text of its answer. Rejects with a user-readable message on any failure. */
 export async function runAgentPrompt(args: {
@@ -150,7 +159,7 @@ export async function runAgentPrompt(args: {
     });
 
     const turn = (async () => {
-      const { sessionId } = await openAcpSession(proc, connection, args.cwd, ONE_SHOT_SESSION_META);
+      const { sessionId } = await openAcpSession(proc, connection, args.cwd, oneShotSessionMeta(proc.spec));
       return connection.agent.request(methods.agent.session.prompt, {
         sessionId,
         prompt: [{ type: 'text', text: args.prompt }],

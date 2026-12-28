@@ -5,7 +5,7 @@ import {
   type Tab,
   type TerminalLayout,
 } from "../stores/workspace-store.js";
-import type { AgentRosterEntry, WorktreeInfo } from "@sproutgit/types";
+import type { WorktreeInfo } from "@sproutgit/types";
 
 /**
  * Keeps the workspace UI's transient session state (active worktree/tab,
@@ -19,7 +19,8 @@ export function useWorkspaceUiPersistence(params: {
   activeWorktree: WorktreeInfo | null;
   activeTab: Tab;
   terminalLayout: TerminalLayout;
-  agentConfig: AgentRosterEntry | null;
+  /** Whether any agent can be used in the Chat tab, or null while they load. */
+  chatAvailable: boolean | null;
   sidebarCollapsed: boolean;
   setSidebarCollapsed: (updater: (collapsed: boolean) => boolean) => void;
   /** Number of unresolved conflicts in the active worktree — the Conflicts tab auto-switches away once this hits 0. */
@@ -30,7 +31,7 @@ export function useWorkspaceUiPersistence(params: {
     activeWorktree,
     activeTab,
     terminalLayout,
-    agentConfig,
+    chatAvailable,
     sidebarCollapsed,
     setSidebarCollapsed,
     activeConflictCount,
@@ -65,17 +66,13 @@ export function useWorkspaceUiPersistence(params: {
     ) {
       useWorkspaceStore.setState({ activeTab: "graph" });
     }
-    if (
-      activeTab === "chat" &&
-      agentConfig &&
-      agentConfig.mode !== "integrated"
-    ) {
+    if (activeTab === "chat" && chatAvailable === false) {
       useWorkspaceStore.setState({ activeTab: "graph" });
     }
     if (activeTab === "conflicts" && activeWorktree && activeConflictCount === 0) {
       useWorkspaceStore.setState({ activeTab: "graph" });
     }
-  }, [activeWorktree, activeTab, agentConfig, activeConflictCount]);
+  }, [activeWorktree, activeTab, chatAvailable, activeConflictCount]);
 
   useEffect(() => {
     sessionStorage.setItem("sg_active_tab", activeTab);

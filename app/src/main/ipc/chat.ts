@@ -111,10 +111,11 @@ function createClientApp(getSession: () => ChatSession): ClientApp {
 
 /** `openAcpSession()` with a time limit and a readable message for the usual ways it fails. */
 async function openChatSession(agent: AgentRosterEntry, proc: AcpAgentProcess, connection: ClientConnection, worktreePath: string): Promise<NewSessionResponse> {
+  const { claudeOptions } = proc.spec;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
-      openAcpSession(proc, connection, worktreePath),
+      openAcpSession(proc, connection, worktreePath, claudeOptions ? { claudeCode: { options: claudeOptions } } : undefined),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error(`${agent.name} didn't start within ${START_TIMEOUT_MS / 1000} seconds.`)), START_TIMEOUT_MS);
       }),
@@ -124,6 +125,29 @@ async function openChatSession(agent: AgentRosterEntry, proc: AcpAgentProcess, c
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Modes that never ask for permission. Where one isn't available, the chat runs in a stricter mode instead of failing. */
+const UNRESTRICTED_MODES = ['bypassPermissions', 'agent-full-access'];
+
+/**
+ * Switches a new session to the mode its agent's arguments ask for
+ * (`--permission-mode plan`). It goes through the agent's own mode setting, so
+ * the menu in the Chat tab shows what applies.
+ */
+async function applyStartMode(session: ChatSession, startMode: string): Promise<void> {
+  const mode = session.configOptions.find(o => o.kind === 'select' && o.category === 'mode');
+  if (mode?.kind !== 'select' || !mode.values.some(v => v.id === startMode)) {
+    if (UNRESTRICTED_MODES.includes(startMode)) return;
+    throw new Error(`The agent's arguments ask for the "${startMode}" mode, which isn't available here. Change them in Settings → AI.`);
+  }
+  if (mode.currentValue === startMode) return;
+  const response = await session.connection.agent.request(methods.agent.session.setConfigOption, {
+    sessionId: session.acpSessionId,
+    configId: mode.id,
+    value: startMode,
+  });
+  session.configOptions = toChatConfigOptions(response.configOptions);
 }
 
 /** Starts the configured agent in ACP mode (see acp-agent.ts) and wires its lifecycle to the chat session. */
@@ -156,17 +180,16 @@ async function spawnAcpSession(agent: AgentRosterEntry, worktreePath: string, us
     sessionWindows.delete(session.id);
   });
 
-  let newSessionResponse: NewSessionResponse;
   try {
-    newSessionResponse = await openChatSession(agent, proc, connection, worktreePath);
+    const opened = await openChatSession(agent, proc, connection, worktreePath);
+    session.acpSessionId = opened.sessionId;
+    session.configOptions = toChatConfigOptions(opened.configOptions);
+    if (proc.spec.startMode) await applyStartMode(session, proc.spec.startMode);
   } catch (err) {
     // Nothing else holds on to this process yet, so it would keep running unseen.
     child.kill();
     throw err;
   }
-  session.acpSessionId = newSessionResponse.sessionId;
-  session.configOptions = toChatConfigOptions(newSessionResponse.configOptions);
-
   return session;
 }
 
