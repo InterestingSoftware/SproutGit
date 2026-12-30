@@ -10,7 +10,6 @@
  * entry's own `acp` flag rather than a hardcoded command allowlist.
  */
 import { BrowserWindow } from 'electron';
-import { execFile, spawn } from 'node:child_process';
 import { homedir } from 'node:os';
 import { Readable, Writable } from 'node:stream';
 import { client, methods, ndJsonStream, PROTOCOL_VERSION, type AgentCapabilities } from '@agentclientprotocol/sdk';
@@ -24,6 +23,7 @@ import { manager, sessionWindows } from './terminal.js';
 import { attentionTracker } from './session-attention.js';
 import { handle } from './handle.js';
 import { shellPathReady } from '../shell-path.js';
+import { CommandError, runCommand, spawnCommand, stopCommand } from '../run-command.js';
 import { resolveCommandPath, truncate, okResult, errResult } from './tool-test-helpers.js';
 import { acpBinMissingMessage, findAcpAdapter, getLatestAdapterVersion, installAcpAdapter, isNewerVersion, resolveAcpAdapterBin } from './acp-adapters.js';
 import { workspaceDbPath } from './workspace.js';
@@ -307,11 +307,7 @@ function describeAcpCapabilities(caps: AgentCapabilities | undefined): string[] 
  */
 async function runAcpHandshakeTest(spec: AcpPresetInfo, resolvedBin: string, env: Record<string, string>): Promise<ToolTestResult> {
   const resolvedCommand = `${resolvedBin} ${spec.args.join(' ')}`.trim();
-  const child = spawn(resolvedBin, spec.args, {
-    cwd: homedir(),
-    env: { ...process.env, ...env },
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
+  const child = spawnCommand(resolvedBin, spec.args, { cwd: homedir(), env: { ...process.env, ...env } });
 
   let stderrBuf = '';
   child.stderr.on('data', d => { stderrBuf += String(d); });
@@ -352,7 +348,7 @@ async function runAcpHandshakeTest(spec: AcpPresetInfo, resolvedBin: string, env
   } catch (err) {
     return errResult(resolvedCommand, err instanceof Error ? err.message : String(err));
   } finally {
-    try { child.kill(); } catch { /* already exited */ }
+    stopCommand(child);
   }
 }
 
@@ -513,25 +509,15 @@ export function registerAgentHandlers(configDb: ConfigDb, userDataPath: string):
     const testArgs = [...input.args, '-p', prompt];
     const resolvedCommand = `${resolved} ${testArgs.join(' ')}`;
 
-    return new Promise(resolve => {
-      const child = execFile(
-        resolved,
-        testArgs,
-        { timeout: 15_000, maxBuffer: 5 * 1024 * 1024, env: { ...process.env, ...input.env } },
-        (error, stdout, stderr) => {
-          if (error) {
-            resolve(errResult(resolvedCommand, error.killed ? 'Agent timed out after 15s.' : (stderr.trim() || error.message), truncate(stdout + stderr)));
-            return;
-          }
-          const trimmed = stdout.trim();
-          if (!trimmed) {
-            resolve(errResult(resolvedCommand, 'Agent produced no output.', truncate(stderr)));
-            return;
-          }
-          resolve(okResult(resolvedCommand, `Agent responded: "${truncate(trimmed, 200)}"`));
-        },
-      );
-      child.stdin?.end();
-    });
+    try {
+      const { stdout, stderr } = await runCommand(resolved, testArgs, { timeoutMs: 15_000, env: { ...process.env, ...input.env } });
+      const answer = stdout.trim();
+      return answer
+        ? okResult(resolvedCommand, `Agent responded: "${truncate(answer, 200)}"`)
+        : errResult(resolvedCommand, 'Agent produced no output.', truncate(stderr));
+    } catch (err) {
+      if (!(err instanceof CommandError)) return errResult(resolvedCommand, err instanceof Error ? err.message : String(err));
+      return errResult(resolvedCommand, err.timedOut ? 'Agent timed out after 15s.' : err.message, truncate(err.stdout + err.stderr));
+    }
   });
 }

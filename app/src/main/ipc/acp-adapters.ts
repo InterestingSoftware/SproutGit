@@ -8,18 +8,15 @@
  * state.
  */
 import { app } from 'electron';
-import { execFile, spawn } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { promisify } from 'node:util';
 import { gt, valid } from 'semver';
 import type { AcpAdapterInstallEvent } from '@sproutgit/types';
 import { log } from '../telemetry.js';
+import { runCommand, spawnCommand } from '../run-command.js';
 import { resolveCommandPath } from './tool-test-helpers.js';
 import type { AcpPresetInfo } from './agents.js';
-
-const execFileAsync = promisify(execFile);
 
 const VERSION_COMMAND_TIMEOUT_MS = 5_000;
 const NPM_VIEW_TIMEOUT_MS = 15_000;
@@ -49,7 +46,9 @@ export function acpAdapterInstallDir(userDataPath: string, npmPackage: string): 
 }
 
 function acpAdapterBinPath(userDataPath: string, npmPackage: string, bin: string): string {
-  return join(acpAdapterInstallDir(userDataPath, npmPackage), 'node_modules', '.bin', bin);
+  // On Windows npm also writes an extensionless script here, which only a Unix-style shell can run.
+  const file = process.platform === 'win32' ? `${bin}.cmd` : bin;
+  return join(acpAdapterInstallDir(userDataPath, npmPackage), 'node_modules', '.bin', file);
 }
 
 /** Reads `version` from a package.json, if it belongs to `npmPackage`. */
@@ -84,7 +83,7 @@ async function readAdapterVersion(binPath: string, npmPackage: string): Promise<
     if (version) return version;
   }
   try {
-    const { stdout } = await execFileAsync(binPath, ['--version'], { timeout: VERSION_COMMAND_TIMEOUT_MS });
+    const { stdout } = await runCommand(binPath, ['--version'], { timeoutMs: VERSION_COMMAND_TIMEOUT_MS });
     // codex-acp prints its package name before the version.
     return valid(stdout.trim().split(/\s+/).at(-1));
   } catch {
@@ -142,10 +141,10 @@ export async function getLatestAdapterVersion(npmPackage: string, force = false)
   const npmBin = await resolveCommandPath('npm');
   if (!npmBin) return null;
   try {
-    const { stdout } = await execFileAsync(
+    const { stdout } = await runCommand(
       npmBin,
       ['view', `${npmPackage}@latest`, 'version', '--fetch-retries=0', '--loglevel=error'],
-      { timeout: NPM_VIEW_TIMEOUT_MS },
+      { timeoutMs: NPM_VIEW_TIMEOUT_MS },
     );
     const version = valid(stdout.trim());
     if (version) latestVersions.set(npmPackage, { version, checkedAt: Date.now() });
@@ -191,11 +190,12 @@ export async function installAcpAdapter(
   const packageSpec = version ? `${npmPackage}@${version}` : npmPackage;
 
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(
+    const child = spawnCommand(
       npmBin,
       ['install', packageSpec, '--prefix', dir, '--no-save', '--no-audit', '--no-fund', '--loglevel=error'],
-      { stdio: ['ignore', 'pipe', 'pipe'] },
     );
+    child.stdin.on('error', () => undefined); // npm may exit without reading stdin
+    child.stdin.end();
 
     let stderrBuf = '';
     child.stdout.on('data', d => onProgress({ npmPackage, status: 'progress', message: String(d).trim() }));

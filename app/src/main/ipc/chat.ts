@@ -36,6 +36,7 @@ import { getAgentRoster, resolveRosterAgent } from '@sproutgit/database';
 import { canonicalize, isPathWithin } from '@sproutgit/paths';
 import { handle } from './handle.js';
 import { log } from '../telemetry.js';
+import { stopCommand } from '../run-command.js';
 import { attentionTracker } from './session-attention.js';
 import { FINISHED_ENTRY_TTL_MS } from '../attention-tracker.js';
 import { translateSessionUpdate, translatePermissionRequest, toChatConfigOptions, type TurnState } from './chat-acp-events.js';
@@ -187,7 +188,7 @@ async function spawnAcpSession(agent: AgentRosterEntry, worktreePath: string, us
     if (proc.spec.startMode) await applyStartMode(session, proc.spec.startMode);
   } catch (err) {
     // Nothing else holds on to this process yet, so it would keep running unseen.
-    child.kill();
+    stopCommand(child);
     throw err;
   }
   return session;
@@ -230,7 +231,7 @@ function stopChatSession(sessionId: string): void {
   if (session) {
     cancelPendingPermissions(session);
     if (session.acpSessionId) void session.connection.agent.notify(methods.agent.session.cancel, { sessionId: session.acpSessionId }).catch(() => undefined);
-    try { session.child.kill(); } catch { /* already exited */ }
+    stopCommand(session.child);
   }
   attentionTracker.remove(sessionId);
   sessions.delete(sessionId);
@@ -305,7 +306,7 @@ export function registerChatHandlers(configDb: ConfigDb, userDataPath: string): 
     if (!session?.busy || session.cancelTimer) return;
     session.cancelTimer = setTimeout(() => {
       log.warn('[chat] agent did not stop when asked; ending its process');
-      session.child.kill();
+      stopCommand(session.child);
     }, CANCEL_GRACE_MS);
     cancelPendingPermissions(session);
     void session.connection.agent.notify(methods.agent.session.cancel, { sessionId: session.acpSessionId }).catch(() => undefined);
