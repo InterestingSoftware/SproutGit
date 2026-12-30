@@ -213,7 +213,7 @@ describe('new from idea workflow', () => {
     // terminal session and (after workspace.tsx's boot delay) types the
     // kickoff prompt into it.
     await expect(
-      $('[data-testid="terminal-session-tab"][data-session-label="AI Agent"]')
+      $('[data-testid="terminal-session-tab"][data-session-label="E2E Test Agent"]')
     ).toBeDisplayed();
 
     function readTerminalBuffer(): Promise<string> {

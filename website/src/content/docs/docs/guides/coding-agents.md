@@ -3,14 +3,13 @@ title: Setting up a coding agent
 description: Configure Claude Code, Kiro, Cursor, Codex CLI, Gemini CLI, or any custom CLI as your AI coding agent.
 ---
 
-SproutGit configures a single AI coding agent at a time — one command, its
-arguments, and an invocation mode — in **Settings → AI → AI Agent**. Once
-set, you can launch it into any worktree.
+Set up one or more AI coding agents in **Settings → AI**. Each has its own
+name, command, arguments, environment variables and mode, and you can launch
+any of them into any worktree.
 
 ## Pick a preset
 
-The AI Agent row offers one-click presets for the CLIs SproutGit knows
-about:
+The buttons at the top add an agent for the CLIs SproutGit knows about:
 
 | Preset | Command |
 |---|---|
@@ -20,15 +19,28 @@ about:
 | Codex CLI | `codex` |
 | Gemini CLI | `gemini` |
 
-Clicking a preset fills in its command and saves immediately. Each of these
+Clicking a preset adds the agent and saves immediately. Each of these
 must already be installed and on your `PATH` — SproutGit spawns the command
 directly, it doesn't install the CLI for you.
 
+## Use several agents
+
+Click a preset again for another copy, which is named "Claude Code 2" and so
+on until you rename it. Then choose **Edit** to make it different, for example:
+
+- A work and a personal account, with a different API key in each one's
+  environment variables.
+- A quick model and a more capable one, with `claude --model haiku` and
+  `claude --model opus`.
+- One agent in Chat and another in a terminal.
+
+The star marks the default agent. It comes first in menus, and SproutGit uses
+it for new projects and, unless you choose another, for commit messages.
+
 ## Custom command
 
-Not using one of the above, or want to pass extra flags? Type a command
-(and any arguments) directly into the custom field instead of picking a
-preset — anything you'd type at a shell prompt to start the agent works,
+Not using one of the above, or want to pass extra flags? Choose **Custom**, or
+**Edit** on an agent, and type a command with any arguments — anything you'd type at a shell prompt to start the agent works,
 e.g. `claude --model opus` or a wrapper script of your own. Whatever you
 type is saved as the binary plus its argument list.
 
@@ -43,8 +55,8 @@ terminal.
 dedicated **Chat** tab. It's only available for commands SproutGit
 recognizes as speaking the
 [Agent Client Protocol](https://agentclientprotocol.com) (ACP) — currently
-Claude Code, Gemini CLI, Codex CLI, Kiro, and Cursor. The mode toggle in the
-Agent row is disabled for any other command.
+Claude Code, Gemini CLI, Codex CLI, Kiro, and Cursor. For any other
+command, tick **Speaks ACP** first if you know that it does.
 
 In the Chat tab, each command or file change the agent makes is one line; click
 it for the full command, its output, or the diff. Once the agent moves on, a
@@ -52,6 +64,10 @@ run of them folds into a summary such as "Created 3 files, ran 1 command".
 **Stop** ends the current reply and keeps the conversation, so you can send
 another message and carry on. The two menus under the message box hold the
 agent's own settings: model and speed in one, permission mode in the other.
+
+With more than one agent in Integrated mode, the first menu under the message
+box chooses which one to chat with. Switching partway through starts a new
+conversation, and the new agent can't see the earlier messages.
 
 The agent keeps working while you're on another tab or worktree. Its
 conversation lasts until you remove the worktree or close the workspace.
@@ -75,6 +91,16 @@ npm install -g @agentclientprotocol/claude-agent-acp
 npm install -g @agentclientprotocol/codex-acp
 ```
 
+The adapter runs its own copy of Claude Code or Codex. To use yours instead,
+enter its full path as the command, for example `/usr/local/bin/claude`. It has
+to be recent enough for the adapter.
+
+Chat uses your arguments too, such as `--model`, `--effort`,
+`--permission-mode` and `--add-dir` for Claude Code, or `--model` and `-c` for
+Codex. Some only make sense in a terminal, such as `--continue`, and the
+agent's **Edit** panel lists the ones Chat leaves out. Commit messages and
+**New from idea** use only the model and effort from Claude Code's arguments.
+
 SproutGit checks npm for newer adapter versions. When there is one, it tells
 you when you open a workspace, and the Agent row shows an **Update** button.
 New models often need a newer adapter, so update if one is missing from the
@@ -91,8 +117,9 @@ actually resolve and run your configured command before relying on it.
 
 ## Launching the agent
 
-From an open workspace, launch your configured agent into any worktree
-(sidebar toolbar or worktree context menu). A live-session badge marks
+From an open workspace, launch an agent into any worktree with the robot button
+on its row, its context menu, or the command palette. If you have several, the
+button asks which one. The terminal tab is named after the agent. A live-session badge marks
 worktrees with an agent currently running, so it's obvious at a glance
 which ones are active.
 

@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Bot, Square } from 'lucide-react';
+import { Bot, Check, ChevronDown, Square } from 'lucide-react';
+import { useContextMenu } from '@sproutgit/ui';
 import type { ChatPermissionRequest } from '@sproutgit/types';
 import {
   respondToChatPermission,
   sendChatMessage,
+  setChatAgent,
   setChatConfigOption,
   setChatDraft,
   stopChatTurn,
@@ -14,27 +16,35 @@ import { ChatText } from './chat/ChatText.js';
 import { ToolDetails, ToolSteps } from './chat/ToolSteps.js';
 import { formatElapsed, withKnownDetails, type TranscriptItem } from './chat/transcript.js';
 
+type ChatAgent = { id: string; name: string };
+
 type Props = {
   worktreePath: string;
+  /** Agents the user can chat with, the default one first. Never empty. */
+  agents: ChatAgent[];
 };
 
 /** Distance from the bottom, in px, within which new content keeps the transcript scrolled to the end. */
 const STICK_TO_BOTTOM_PX = 40;
 
 /**
- * Integrated AI agent chat — shows a worktree's conversation with the
- * configured agent (see chat-store.ts, which owns it): the agent's prose, its
+ * Integrated AI agent chat — shows a worktree's conversation with one of the
+ * configured agents (see chat-store.ts, which owns it): the agent's prose, its
  * tool calls as one-line rows that fold away once done, permission requests
  * above the message box, and a Stop button while a turn is running.
  */
-export function ChatPanel({ worktreePath }: Props) {
-  const { items, draft, busySince, stoppedAt, error, permissions, configOptions } = useChatConversation(worktreePath);
+export function ChatPanel({ worktreePath, agents }: Props) {
+  const { sessionId, agentId, items, draft, busySince, stoppedAt, error, permissions, configOptions } = useChatConversation(worktreePath);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const atBottomRef = useRef(true);
 
   const busy = busySince !== null;
   const stopping = stoppedAt !== null;
   const permission = permissions[0];
+  const picked = agents.find(a => a.id === agentId);
+  const agent = picked ?? agents[0]!;
+  // A chat carries on when its agent is removed in Settings, or set to Terminal mode.
+  const agentName = !picked && agentId && sessionId ? 'Removed agent' : agent.name;
 
   // Must stay above the scrolling effect: a conversation opens at its end.
   useLayoutEffect(() => { atBottomRef.current = true; }, [worktreePath]);
@@ -47,7 +57,7 @@ export function ChatPanel({ worktreePath }: Props) {
     if (busy || !draft.trim()) return;
     atBottomRef.current = true;
     setChatDraft(worktreePath, '');
-    void sendChatMessage(worktreePath, draft);
+    void sendChatMessage(worktreePath, draft, agent.id);
   }
 
   return (
@@ -65,7 +75,7 @@ export function ChatPanel({ worktreePath }: Props) {
             <div className="max-w-sm space-y-2">
               <Bot size={24} className="mx-auto text-(--sg-text-faint)" />
               <p className="text-xs text-(--sg-text-dim)">
-                Chat with your configured AI agent. It works in this worktree, and you can stop it at any time.
+                Chat with {agent.name}. It works in this worktree, and you can stop it at any time.
               </p>
             </div>
           </div>
@@ -105,6 +115,15 @@ export function ChatPanel({ worktreePath }: Props) {
             data-testid="input-chat-prompt"
           />
           <div className="flex items-center gap-2 pr-2 pb-2 pl-1.5">
+            {(agents.length > 1 || agentName !== agent.name) && (
+              <AgentPicker
+                agents={agents}
+                name={agentName}
+                currentId={agentName === agent.name ? agent.id : null}
+                disabled={busy}
+                onPick={next => setChatAgent(worktreePath, next)}
+              />
+            )}
             {configOptions.length > 0
               ? <ChatSettings options={configOptions} onChange={(configId, value) => void setChatConfigOption(worktreePath, configId, value)} />
               : <div className="flex-1" />}
@@ -134,6 +153,36 @@ export function ChatPanel({ worktreePath }: Props) {
         </div>
       </div>
     </div>
+  );
+}
+
+function AgentPicker({ agents, name, currentId, disabled, onPick }: {
+  agents: ChatAgent[];
+  name: string;
+  currentId: string | null;
+  disabled: boolean;
+  onPick: (agent: ChatAgent) => void;
+}) {
+  const menu = useContextMenu();
+  return (
+    <button
+      type="button"
+      aria-haspopup="menu"
+      aria-label={`Agent: ${name}`}
+      title={disabled ? 'Stop the agent to switch to another one' : 'Choose which agent to chat with'}
+      disabled={disabled}
+      onClick={e => menu.open(e, agents.map(agent => ({
+        label: agent.name,
+        icon: agent.id === currentId ? <Check size={14} /> : <Bot size={14} />,
+        onClick: () => { if (agent.id !== currentId) onPick(agent); },
+      })))}
+      className="flex min-h-7 max-w-[40%] shrink-0 cursor-pointer items-center gap-1 rounded-md border-none bg-transparent px-2 text-xs text-(--sg-text-dim) hover:bg-(--sg-surface-raised) hover:text-(--sg-text) disabled:cursor-default disabled:opacity-60"
+      data-testid="btn-chat-agent"
+    >
+      <Bot size={12} className="shrink-0" />
+      <span className="truncate">{name}</span>
+      <ChevronDown size={12} className="shrink-0" />
+    </button>
   );
 }
 

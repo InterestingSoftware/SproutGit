@@ -153,7 +153,7 @@ function agentScript(): string {
 const TEST_AGENT_ROSTER = {
   agents: [{
     id: 'e2e-test-agent',
-    name: 'node',
+    name: 'AI Agent',
     command: 'node',
     args: ['-e', agentScript()],
     env: {},

@@ -28,8 +28,16 @@ vi.mock('../../api.js', () => ({
   },
 }));
 
-import { ChatPanel } from '../ChatPanel.js';
-import { closeChat, resetChatStoreForTests, sendChatMessage } from '../../stores/chat-store.js';
+import { ContextMenuProvider } from '@sproutgit/ui';
+import { ChatPanel as ChatPanelUnderTest } from '../ChatPanel.js';
+import { closeChat, resetChatStoreForTests, sendChatMessage, setChatAgent } from '../../stores/chat-store.js';
+
+const CLAUDE = { id: 'claude', name: 'Claude Code' };
+const WORK = { id: 'work', name: 'Claude (work)' };
+
+function ChatPanel({ worktreePath, agents = [CLAUDE] }: { worktreePath: string; agents?: { id: string; name: string }[] }) {
+  return <ContextMenuProvider><ChatPanelUnderTest worktreePath={worktreePath} agents={agents} /></ContextMenuProvider>;
+}
 
 afterEach(() => {
   cleanup();
@@ -73,7 +81,7 @@ describe('ChatPanel', () => {
 
   it('shows the empty state and a disabled Send button before any message is sent', () => {
     render(<ChatPanel worktreePath="/ws/wt" />);
-    expect(screen.getByText(/Chat with your configured AI agent/)).toBeTruthy();
+    expect(screen.getByText(/Chat with Claude Code/)).toBeTruthy();
     expect((screen.getByTestId('btn-chat-send') as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -85,7 +93,7 @@ describe('ChatPanel', () => {
     await user.type(screen.getByTestId('input-chat-prompt'), 'Fix the bug');
     await user.click(screen.getByTestId('btn-chat-send'));
 
-    expect(chatStartMock).toHaveBeenCalledWith({ worktreePath: '/ws/wt', initialPrompt: 'Fix the bug' });
+    expect(chatStartMock).toHaveBeenCalledWith({ worktreePath: '/ws/wt', initialPrompt: 'Fix the bug', agentId: 'claude' });
     const userBubbles = screen.getAllByTestId('chat-message').filter(el => el.getAttribute('data-role') === 'user');
     expect(userBubbles).toHaveLength(1);
     expect(screen.getByText('Fix the bug')).toBeTruthy();
@@ -458,15 +466,15 @@ describe('ChatPanel', () => {
 
     rerender(<ChatPanel worktreePath="/ws/wt-b" />);
     expect(screen.queryByText('hi from A')).toBeNull();
-    expect(screen.getByText(/Chat with your configured AI agent/)).toBeTruthy();
+    expect(screen.getByText(/Chat with Claude Code/)).toBeTruthy();
   });
 
   it('shows a message sent for the user before the panel opened', async () => {
     chatStartMock.mockResolvedValue({ sessionId: 'session-1', configOptions: [] });
-    await sendChatMessage('/ws/wt', 'scaffold this project');
+    await sendChatMessage('/ws/wt', 'scaffold this project', 'claude');
     render(<ChatPanel worktreePath="/ws/wt" />);
 
-    expect(chatStartMock).toHaveBeenCalledWith({ worktreePath: '/ws/wt', initialPrompt: 'scaffold this project' });
+    expect(chatStartMock).toHaveBeenCalledWith({ worktreePath: '/ws/wt', initialPrompt: 'scaffold this project', agentId: 'claude' });
     expect(screen.getByText('scaffold this project')).toBeTruthy();
   });
 
@@ -512,16 +520,84 @@ describe('ChatPanel', () => {
 
   it('stops the agent when its worktree is removed, even one still starting', async () => {
     chatStartMock.mockResolvedValue({ sessionId: 'session-1', configOptions: [] });
-    await sendChatMessage('/ws/wt', 'hi');
+    await sendChatMessage('/ws/wt', 'hi', 'claude');
     closeChat('/ws/wt');
     expect(chatStopMock).toHaveBeenCalledWith('session-1');
 
     let finishStart: (value: unknown) => void = () => undefined;
     chatStartMock.mockReturnValue(new Promise(resolve => { finishStart = resolve; }));
-    const sending = sendChatMessage('/ws/wt', 'again');
+    const sending = sendChatMessage('/ws/wt', 'again', 'claude');
     closeChat('/ws/wt');
     finishStart({ sessionId: 'session-2', configOptions: [] });
     await sending;
     expect(chatStopMock).toHaveBeenCalledWith('session-2');
+  });
+});
+
+describe('choosing an agent', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    onChatStreamMock.mockReturnValue(() => undefined);
+    onChatExitMock.mockReturnValue(() => undefined);
+    chatStopMock.mockResolvedValue(undefined);
+    chatStartMock.mockResolvedValue({ sessionId: 'session-1', configOptions: [] });
+  });
+
+  async function pick(user: ReturnType<typeof userEvent.setup>, name: string) {
+    await user.click(screen.getByTestId('btn-chat-agent'));
+    await user.click(within(screen.getByTestId('context-menu')).getByText(name));
+  }
+
+  it('is not offered when there is only one', () => {
+    render(<ChatPanel worktreePath="/ws/wt" />);
+    expect(screen.queryByTestId('btn-chat-agent')).toBeNull();
+  });
+
+  it('starts a chat with the default agent unless another is picked', async () => {
+    const user = userEvent.setup();
+    render(<ChatPanel worktreePath="/ws/wt" agents={[CLAUDE, WORK]} />);
+    expect(screen.getByTestId('btn-chat-agent').textContent).toBe('Claude Code');
+
+    await pick(user, 'Claude (work)');
+    expect(screen.getByTestId('btn-chat-agent').textContent).toBe('Claude (work)');
+    expect(screen.queryByTestId('chat-note')).toBeNull();
+    await user.type(screen.getByTestId('input-chat-prompt'), 'hi{Enter}');
+    expect(chatStartMock).toHaveBeenCalledWith({ worktreePath: '/ws/wt', initialPrompt: 'hi', agentId: 'work' });
+  });
+
+  it('closes the running agent when switching, says so once, and starts the new one with the next message', async () => {
+    const user = userEvent.setup();
+    render(<ChatPanel worktreePath="/ws/wt" agents={[CLAUDE, WORK]} />);
+    await user.type(screen.getByTestId('input-chat-prompt'), 'first{Enter}');
+    await act(flushPromises);
+    expect((screen.getByTestId('btn-chat-agent') as HTMLButtonElement).disabled).toBe(true);
+    act(() => captureStreamCallback()({ sessionId: 'session-1', event: { type: 'result', success: true, summary: '' } }));
+
+    await pick(user, 'Claude (work)');
+    expect(chatStopMock).toHaveBeenCalledWith('session-1');
+    await pick(user, 'Claude Code');
+    await pick(user, 'Claude (work)');
+    expect(screen.getAllByText(/^Switched to/).map(el => el.textContent)).toEqual([expect.stringContaining('Switched to Claude (work).')]);
+
+    await user.type(screen.getByTestId('input-chat-prompt'), 'second{Enter}');
+    expect(chatStartMock).toHaveBeenLastCalledWith({ worktreePath: '/ws/wt', initialPrompt: 'second', agentId: 'work' });
+    expect(chatSendMock).not.toHaveBeenCalled();
+  });
+
+  it('keeps showing who a chat is with after the default changes', async () => {
+    const { rerender } = render(<ChatPanel worktreePath="/ws/wt" agents={[CLAUDE, WORK]} />);
+    await act(() => sendChatMessage('/ws/wt', 'hi', 'claude'));
+    rerender(<ChatPanel worktreePath="/ws/wt" agents={[WORK, CLAUDE]} />);
+    expect(screen.getByTestId('btn-chat-agent').textContent).toBe('Claude Code');
+    rerender(<ChatPanel worktreePath="/ws/wt" agents={[WORK]} />);
+    expect(screen.getByTestId('btn-chat-agent').textContent).toBe('Removed agent');
+  });
+
+  it('does nothing while the agent is working', async () => {
+    render(<ChatPanel worktreePath="/ws/wt" agents={[CLAUDE, WORK]} />);
+    await act(() => sendChatMessage('/ws/wt', 'hi', 'claude'));
+    act(() => setChatAgent('/ws/wt', WORK));
+    expect(chatStopMock).not.toHaveBeenCalled();
+    expect(screen.getByTestId('btn-chat-agent').textContent).toBe('Claude Code');
   });
 });

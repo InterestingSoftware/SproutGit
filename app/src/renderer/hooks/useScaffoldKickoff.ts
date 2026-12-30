@@ -28,7 +28,7 @@ export function useScaffoldKickoff(params: {
     const prompt = consumePendingScaffold(workspacePath);
     if (!prompt) return;
     if (agentConfig.mode === "integrated") {
-      void sendChatMessage(activeWorktree.path, prompt);
+      void sendChatMessage(activeWorktree.path, prompt, agentConfig.id);
       useWorkspaceStore.setState({ activeTab: "chat" });
       return;
     }

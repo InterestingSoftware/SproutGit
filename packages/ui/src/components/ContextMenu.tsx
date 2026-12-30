@@ -114,13 +114,19 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** Hook to open a context menu from a right-click event. */
+/** Hook to open a context menu from a right-click, or a menu from a button's click. */
 export function useContextMenu() {
   const ctx = useContext(ContextMenuCtx);
   if (!ctx) throw new Error('useContextMenu must be used inside ContextMenuProvider');
 
   const open = (e: React.MouseEvent, items: MenuItem[]) => {
     e.preventDefault();
+    // A button pressed with the keyboard has no pointer position, so the menu opens under it.
+    if (e.type === 'click' && e.detail === 0) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      ctx.show(items, rect.left, rect.bottom);
+      return;
+    }
     ctx.show(items, e.clientX, e.clientY);
   };
 

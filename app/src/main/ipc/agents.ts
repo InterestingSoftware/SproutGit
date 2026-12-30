@@ -13,8 +13,8 @@ import { BrowserWindow } from 'electron';
 import { homedir } from 'node:os';
 import { Readable, Writable } from 'node:stream';
 import { client, methods, ndJsonStream, PROTOCOL_VERSION, type AgentCapabilities } from '@agentclientprotocol/sdk';
-import { IPC, ACP_PRESET_TOKENS, commandBasename } from '@sproutgit/types';
-import type { AcpAdapterStatus, AcpAdapterUpdateCheck, AgentRosterEntry, AgentRoster, AgentTestInput, IssueTrackerPattern, ToolTestResult } from '@sproutgit/types';
+import { IPC, ACP_PRESET_TOKENS, commandBasename, readClaudeChatArgs, readCodexChatArgs } from '@sproutgit/types';
+import type { AcpAdapterStatus, AcpAdapterUpdateCheck, AgentRosterEntry, ClaudeChatOptions, AgentRoster, AgentTestInput, IssueTrackerPattern, ToolTestResult } from '@sproutgit/types';
 import { openWorkspaceDb, eq, getAgentRoster, saveAgentRoster, resolveRosterAgent, type ConfigDb } from '@sproutgit/database';
 import { worktreeMetadata } from '@sproutgit/database/schema/workspace';
 import { readIssueTrackerFile } from '@sproutgit/git';
@@ -52,8 +52,19 @@ function resolveIssueUrl(issueRef: string, patterns: IssueTrackerPattern[]): str
   return '';
 }
 
-/** The resolved argv to spawn an agent in Agent Client Protocol (ACP) mode. */
-type AcpLaunchSpec = { bin: string; args: string[] };
+/** How to spawn an agent in Agent Client Protocol (ACP) mode. */
+type AcpLaunchSpec = {
+  bin: string;
+  args: string[];
+  /** Environment for the process. The agent's own variables win over these. */
+  env?: Record<string, string>;
+  /** The user's own copy of the CLI, for an adapter to run instead of the one it bundles, and the variable that names it. */
+  customCli?: { path: string; envVar: string };
+  /** Options for Claude Code's adapter, sent when the session starts. */
+  claudeOptions?: ClaudeChatOptions;
+  /** Permission or access mode to switch a new chat to, by the agent's own id. */
+  startMode?: string;
+};
 
 interface AcpPreset {
   /** Matches against the lowercased basename of the configured command. */
@@ -78,13 +89,14 @@ interface AcpPreset {
  * - Claude Code: the `claude` CLI has no built-in ACP mode. The official
  *   adapter is the separate `@agentclientprotocol/claude-agent-acp` package
  *   (bin `claude-agent-acp`), which speaks ACP using the Claude Agent SDK
- *   directly — it does not shell out to `claude` itself, so the user's
- *   configured command/args are irrelevant to it.
+ *   directly. It runs its own copy of Claude Code unless the user configured
+ *   a full path, and takes arguments as session options (readClaudeChatArgs).
  * - Gemini CLI: native support via the `--acp` flag
  *   (`--experimental-acp` is a deprecated alias for the same flag).
  * - Codex CLI: like Claude, has no built-in ACP mode. The official adapter
- *   is `@agentclientprotocol/codex-acp` (bin `codex-acp`), a standalone
- *   binary that bundles its own Codex runtime.
+ *   is `@agentclientprotocol/codex-acp` (bin `codex-acp`), which bundles its
+ *   own Codex runtime. A full path and arguments reach it through its
+ *   environment (readCodexChatArgs).
  * - Kiro CLI: native support via the `acp` subcommand (`kiro-cli acp`).
  * - Cursor CLI: native support via the `acp` subcommand (`cursor-agent acp`).
  *
@@ -103,7 +115,16 @@ const ACP_PRESETS: readonly AcpPreset[] = [
     // The adapter's platform optionalDependency is a self-contained,
     // compiled Claude Code binary (not a thin wrapper) — hence the size.
     approxSizeMb: 220,
-    build: () => ({ bin: 'claude-agent-acp', args: [] }),
+    build: ({ configuredBin, configuredArgs }) => {
+      const { options, startMode } = readClaudeChatArgs(configuredArgs);
+      return {
+        bin: 'claude-agent-acp',
+        args: [],
+        ...customCli(configuredBin, 'CLAUDE_CODE_EXECUTABLE'),
+        ...(Object.keys(options).length > 0 ? { claudeOptions: options } : {}),
+        ...(startMode ? { startMode } : {}),
+      };
+    },
   },
   {
     match: token => (ACP_PRESET_TOKENS.gemini as readonly string[]).includes(token),
@@ -116,7 +137,16 @@ const ACP_PRESETS: readonly AcpPreset[] = [
     npmPackage: '@agentclientprotocol/codex-acp',
     // Same story as Claude's adapter: bundles a full compiled Codex binary.
     approxSizeMb: 245,
-    build: () => ({ bin: 'codex-acp', args: [] }),
+    build: ({ configuredBin, configuredArgs }) => {
+      const { config, startMode } = readCodexChatArgs(configuredArgs);
+      return {
+        bin: 'codex-acp',
+        args: [],
+        ...customCli(configuredBin, 'CODEX_PATH'),
+        ...(Object.keys(config).length > 0 ? { env: { CODEX_CONFIG: JSON.stringify(config) } } : {}),
+        ...(startMode ? { startMode } : {}),
+      };
+    },
   },
   {
     match: token => (ACP_PRESET_TOKENS.kiro as readonly string[]).includes(token),
@@ -129,6 +159,11 @@ const ACP_PRESETS: readonly AcpPreset[] = [
     build: ({ configuredBin, configuredArgs }) => ({ bin: configuredBin, args: [...configuredArgs, 'acp'] }),
   },
 ];
+
+/** A bare name such as "claude" keeps the adapter's own copy, which is known to work with it. */
+function customCli(configuredBin: string, envVar: string): Pick<AcpLaunchSpec, 'customCli'> {
+  return /[\\/]/.test(configuredBin) ? { customCli: { path: configuredBin, envVar } } : {};
+}
 
 function findAcpPreset(command: string): AcpPreset | undefined {
   const token = commandBasename(command);
@@ -156,8 +191,9 @@ export function commandSupportsIntegratedMode(command: string): boolean {
  * `null` if it isn't recognized. For CLIs with native ACP support this
  * augments the user's configured command/args with the right flag or
  * subcommand; for agents whose ACP support ships as a separate adapter
- * package, this ignores the configured command entirely and returns that
- * adapter's own binary name (still subject to PATH resolution by the caller).
+ * package, this returns that adapter's own binary name (still subject to PATH
+ * resolution by the caller), with the configured command and args translated
+ * into what the adapter accepts.
  */
 export type AcpPresetInfo = AcpLaunchSpec & { label: string; npmPackage?: string; approxSizeMb?: number };
 
@@ -193,6 +229,24 @@ export function getAcpLaunchSpecForAgent(agent: Pick<AgentRosterEntry, 'name' | 
   const configuredBin = agent.command.trim().replace(/^["']|["']$/g, '');
   if (!configuredBin) return null;
   return { bin: configuredBin, args: agent.args, label: agent.name || configuredBin };
+}
+
+/**
+ * The environment `spec` adds for an agent whose own variables are
+ * `agentEnv`. Rejects if the user's own copy of the CLI isn't there.
+ */
+export async function resolveAcpLaunchEnv(spec: AcpPresetInfo, agentEnv: Record<string, string>): Promise<Record<string, string>> {
+  const env = { ...spec.env };
+  if (spec.customCli && !agentEnv[spec.customCli.envVar]) {
+    const { path, envVar } = spec.customCli;
+    // Windows lets people leave the extension out, but the adapter needs the actual file.
+    const candidates = process.platform === 'win32' && !/\.\w+$/.test(path) ? [`${path}.exe`, `${path}.cmd`] : [path];
+    let resolved: string | null = null;
+    for (const candidate of candidates) resolved ??= await resolveCommandPath(candidate);
+    if (!resolved) throw new Error(`Couldn't find "${path}" on this computer. Check the command in Settings → AI.`);
+    env[envVar] = resolved;
+  }
+  return env;
 }
 
 async function buildAgentEnv(args: { workspacePath: string; worktreePath: string; agentId: string }): Promise<Record<string, string>> {
@@ -401,6 +455,8 @@ export function registerAgentHandlers(configDb: ConfigDb, userDataPath: string):
     win.webContents.send(IPC.EVENT_AGENT_TERMINAL_LAUNCH, {
       terminalId: id,
       cwd: args.worktreePath,
+      agentId: agent.id,
+      agentName: agent.name,
     });
 
     return id;
@@ -432,7 +488,14 @@ export function registerAgentHandlers(configDb: ConfigDb, userDataPath: string):
       if (!resolvedBin) {
         return errResult(acpSpec.bin, acpBinMissingMessage(acpSpec));
       }
-      return runAcpHandshakeTest(acpSpec, resolvedBin, input.env ?? {});
+      const agentEnv = input.env ?? {};
+      let launchEnv: Record<string, string>;
+      try {
+        launchEnv = await resolveAcpLaunchEnv(acpSpec, agentEnv);
+      } catch (err) {
+        return errResult(resolvedBin, err instanceof Error ? err.message : String(err));
+      }
+      return runAcpHandshakeTest(acpSpec, resolvedBin, { ...launchEnv, ...agentEnv });
     }
 
     const resolved = await resolveCommandPath(bin);

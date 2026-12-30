@@ -10,7 +10,8 @@ export type AssistantPart = { type: 'text'; text: string } | { type: 'tools'; st
 export type TranscriptItem =
   | { type: 'user'; id: string; text: string }
   | { type: 'assistant'; id: string; parts: AssistantPart[]; streaming: boolean }
-  | { type: 'note'; id: string; text: string };
+  /** `agentSwitch` marks where another agent took over the chat. */
+  | { type: 'note'; id: string; text: string; agentSwitch?: true };
 
 function appendText(parts: AssistantPart[], text: string): AssistantPart[] {
   const last = parts.at(-1);

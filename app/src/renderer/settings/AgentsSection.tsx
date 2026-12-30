@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { api } from "../api.js";
 import { useEffect, useRef, useState } from "react";
-import { isAcpCapableCommand } from "@sproutgit/types";
+import { argsIgnoredByChat, isAcpCapableCommand, withUniqueAgentNames } from "@sproutgit/types";
 import type {
   AcpAdapterStatus,
   AcpAdapterUpdateCheck,
@@ -154,7 +154,8 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
   const installingPackageRef = useRef<string | null>(null);
   const installingLabelRef = useRef<string>("Adapter");
 
-  const draftCommand = splitCommand(customCommand).command;
+  const { command: draftCommand, args: draftArgs } = splitCommand(customCommand);
+  const ignoredArgs = argsIgnoredByChat(draftCommand, draftArgs);
   const integratedSupported = isAcpCapableCommand(draftCommand) || acp;
   const isRecognizedPreset = isAcpCapableCommand(draftCommand);
 
@@ -415,6 +416,12 @@ function AgentRow({ agent, isDefault, canDelete, onSave, onDelete, onSetDefault,
             />
           </div>
 
+          {ignoredArgs.length > 0 && (
+            <p className="text-[11px] text-(--sg-text-dim)" data-testid={`${testId}-ignored-args`}>
+              Only used in a terminal, not in Chat: <code className="font-mono">{ignoredArgs.join(" ")}</code>
+            </p>
+          )}
+
           <div>
             <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-(--sg-text-faint)">Environment variables</p>
             <div className="space-y-1.5">
@@ -516,11 +523,13 @@ export function AgentsSection({ onToast, onRosterChange }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function persist(next: AgentRoster) {
+  async function persist(changed: AgentRoster) {
+    const next = withUniqueAgentNames(changed);
     // Saved first: rows look up their ACP adapter from the saved roster.
     await api.saveAgentRoster(next);
     setRoster(next);
     onRosterChange?.(next);
+    return next;
   }
 
   async function saveAgent(updated: AgentRosterEntry) {
@@ -565,8 +574,8 @@ export function AgentsSection({ onToast, onRosterChange }: Props) {
       acp: preset.supportsIntegrated,
     };
     try {
-      await persist({ ...roster, agents: [...roster.agents, entry] });
-      onToast(`${preset.name} added`, "success");
+      const saved = await persist({ ...roster, agents: [...roster.agents, entry] });
+      onToast(`${saved.agents.at(-1)!.name} added`, "success");
     } catch (err) {
       onToast(String(err), "error");
     }
