@@ -1,7 +1,7 @@
 import { Settings as SettingsIcon } from 'lucide-react';
 import { api } from '../api.js';
 import { createRoute, useNavigate } from '@tanstack/react-router';
-import { useState, useContext } from 'react';
+import { useState, useContext, type CSSProperties } from 'react';
 import type { GitHubAuthStatus } from '@sproutgit/types';
 import { WindowControls, UpdateBadge } from '@sproutgit/ui';
 import { rootRoute } from './__root.js';
@@ -48,11 +48,14 @@ function SettingsPage() {
     <main className="sg-body flex h-screen flex-col" data-testid="settings-page">
       {/* Titlebar */}
       <header
-        data-electron-drag-region
         className="flex h-(--sg-titlebar-height) shrink-0 items-center gap-3 border-b border-(--sg-border) bg-(--sg-surface) pl-(--sg-titlebar-inset)"
+        style={{ WebkitAppRegion: 'drag' } as CSSProperties}
+        data-testid="settings-header"
       >
         <button
           onClick={goBack}
+          style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
+          data-testid="btn-settings-back"
           className="group flex items-center gap-1 rounded-md px-2 py-1 text-xs text-(--sg-text-dim) transition-colors hover:bg-(--sg-surface-raised) hover:text-(--sg-text)"
         >
           <span className="transition-transform group-hover:-translate-x-0.5">←</span>
@@ -60,7 +63,7 @@ function SettingsPage() {
         </button>
         <div className="h-3 w-px bg-(--sg-border)" />
         <span className="sg-heading text-xs font-medium text-(--sg-text)">Settings</span>
-        <div className="ml-auto flex h-full items-center gap-2">
+        <div className="ml-auto flex h-full items-center gap-2" style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}>
           <UpdateBadge state={updateState} onInstall={() => void api.installUpdate()} />
         </div>
         <WindowControls side="right" />

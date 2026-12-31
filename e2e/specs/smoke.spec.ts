@@ -31,4 +31,36 @@ describe('smoke', () => {
       await closeAndCleanup(testRepo);
     }
   });
+
+  it('lets the window be dragged by the titlebar on every screen', async () => {
+    const assertNoErrors = monitorErrors();
+    const appRegion = (selector: string) =>
+      browser.execute(sel => {
+        const el = document.querySelector(sel);
+        return el && getComputedStyle(el).getPropertyValue('-webkit-app-region');
+      }, selector);
+    const testRepo = createTestRepo('smoke-titlebar');
+    try {
+      await gotoHash(`/workspace?path=${encodeURIComponent(testRepo)}`);
+      await expect($('[data-testid^="commit-row-"]')).toBeDisplayed();
+
+      await gotoHash(`/settings?workspace=${encodeURIComponent(testRepo)}`);
+      await expect($('[data-testid="settings-header"]')).toBeDisplayed();
+      expect(await appRegion('[data-testid="settings-header"]')).toBe('drag');
+      // Buttons inside a drag region can't be clicked unless they opt out of it.
+      expect(await appRegion('[data-testid="btn-settings-back"]')).toBe('no-drag');
+
+      await $('[data-testid="btn-settings-back"]').click();
+      await expect($('[data-testid="workspace-header"]')).toBeDisplayed();
+      expect(await appRegion('[data-testid="workspace-header"]')).toBe('drag');
+      expect(await appRegion('[data-testid="btn-back-projects"]')).toBe('no-drag');
+
+      await $('[data-testid="btn-back-projects"]').click();
+      await expect($('[data-testid="btn-open"]')).toBeDisplayed();
+      expect(await appRegion('header')).toBe('drag');
+      await assertNoErrors();
+    } finally {
+      await closeAndCleanup(testRepo);
+    }
+  });
 });
