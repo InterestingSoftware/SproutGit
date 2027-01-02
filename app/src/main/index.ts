@@ -1,7 +1,7 @@
 import { initTelemetry, shutdownTelemetry, log } from './telemetry.js';
 initTelemetry(); // must be first — patches Node.js before other imports
 
-import { app, BrowserWindow, shell, nativeTheme, Menu, ipcMain } from 'electron';
+import { app, BrowserWindow, nativeTheme, Menu, ipcMain } from 'electron';
 import { join } from 'path';
 import { tmpdir } from 'os';
 import { registerGitHandlers } from './ipc/git.js';
@@ -26,6 +26,7 @@ import { registerIssueTrackerHandlers } from './ipc/issuetracker.js';
 import { registerProviderHandlers } from './ipc/providers.js';
 import { registerMcpHandlers } from './ipc/mcp.js';
 import { registerSessionAttentionHandlers } from './ipc/session-attention.js';
+import { enableDialogWindows, registerDialogWindowHandlers } from './dialog-windows.js';
 import { registerGlobalErrorHandlers } from './global-error-handlers.js';
 import { initShellPath } from './shell-path.js';
 import { stopAllMcpServers } from './mcp-bridge.js';
@@ -218,11 +219,8 @@ function createWindow(): BrowserWindow {
   win.on('enter-full-screen', () => win.webContents.send(IPC.EVENT_WINDOW_ENTER_FULLSCREEN));
   win.on('leave-full-screen', () => win.webContents.send(IPC.EVENT_WINDOW_LEAVE_FULLSCREEN));
 
-  // Open external links in the system browser, not in the app.
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/i.test(url)) void shell.openExternal(url);
-    return { action: 'deny' };
-  });
+  // Dialogs open as child windows; external links open in the system browser.
+  enableDialogWindows(win, isE2EMode);
 
   // Forward renderer console output to electron-log (captured on disk).
   const levels = ['verbose', 'info', 'warn', 'error'] as const;
@@ -240,7 +238,7 @@ function createWindow(): BrowserWindow {
   // that need exactly one (see the comment above its declaration).
   win.on('closed', () => {
     if (mainWindow === win) {
-      mainWindow = BrowserWindow.getAllWindows().find(w => w !== win) ?? null;
+      mainWindow = BrowserWindow.getAllWindows().find(w => w !== win && !w.getParentWindow()) ?? null;
     }
   });
 
@@ -338,6 +336,7 @@ app.whenReady().then(() => {
   registerProviderHandlers(userDataPath);
   registerMcpHandlers(configDb);
   registerSessionAttentionHandlers();
+  registerDialogWindowHandlers(isE2EMode);
   if (isE2EMode) log.info('[e2e] issue tracker / provider / mcp handlers ok');
   // Skip update handler registration in E2E mode. On Linux CI, electron-updater
   // initialises AppImageUpdater which accesses D-Bus / libsecret and hangs for

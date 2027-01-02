@@ -8,7 +8,7 @@
  * `after_worktree_create` hooks for them.
  */
 
-import { gotoHash, monitorErrors, waitForToast, closeAndCleanup } from '../helpers.js';
+import { gotoHash, monitorErrors, waitForToast, closeAndCleanup, inDialog } from '../helpers.js';
 import { execSync } from 'child_process';
 import { mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -85,9 +85,11 @@ describe('external worktrees', () => {
         .click();
 
       // The confirmation dialog must call out that the branch will survive.
-      await expect($('[data-testid="btn-confirm-delete-worktree"]')).toBeDisplayed();
-      await expect($('//p[contains(.,"will not be deleted")]')).toBeDisplayed();
-      await $('[data-testid="btn-confirm-delete-worktree"]').click();
+      await inDialog(async () => {
+        await expect($('[data-testid="btn-confirm-delete-worktree"]')).toBeDisplayed();
+        await expect($('//p[contains(.,"will not be deleted")]')).toBeDisplayed();
+        await $('[data-testid="btn-confirm-delete-worktree"]').click();
+      });
 
       await expect(
         $('[data-testid="worktree-item-external"][data-branch="claude/adopted-feature"]')

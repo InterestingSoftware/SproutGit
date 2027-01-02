@@ -1,4 +1,4 @@
-import { fakeAcpAgentScript, goHome, monitorErrors, waitForToast, E2E_TIMEOUT_MS } from '../helpers.js';
+import { fakeAcpAgentScript, goHome, monitorErrors, waitForToast, E2E_TIMEOUT_MS, inDialog } from '../helpers.js';
 import { mkdtempSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
@@ -181,29 +181,31 @@ describe('new from idea workflow', () => {
 
     await expect($('[data-testid="btn-new-from-idea"]')).toBeDisplayed();
     await $('[data-testid="btn-new-from-idea"]').click();
-    await expect($('[data-testid="idea-dialog"]')).toBeDisplayed();
+    await inDialog(async () => {
+      await expect($('[data-testid="idea-dialog"]')).toBeDisplayed();
 
-    await $('[data-testid="input-idea-pitch"]').setValue('a cli that turns a changelog into release notes');
-    await $('[data-testid="btn-idea-generate"]').click();
+      await $('[data-testid="input-idea-pitch"]').setValue('a cli that turns a changelog into release notes');
+      await $('[data-testid="btn-idea-generate"]').click();
 
-    // Generated fields should appear, prefilled from the fake agent's response.
-    // The name comes back slugified (folder/branch-safe) — it's the same field
-    // used as both the display name and the workspace folder name.
-    await expect($('[data-testid="input-idea-name"]')).toHaveValue(GENERATED_SLUG);
-    await expect($('[data-testid="input-idea-stack"]')).toHaveValue(GENERATED_STACK);
-    await expect($('[data-testid="input-idea-description"]')).toHaveValue(GENERATED_DESCRIPTION);
+      // Generated fields should appear, prefilled from the fake agent's response.
+      // The name comes back slugified (folder/branch-safe) — it's the same field
+      // used as both the display name and the workspace folder name.
+      await expect($('[data-testid="input-idea-name"]')).toHaveValue(GENERATED_SLUG);
+      await expect($('[data-testid="input-idea-stack"]')).toHaveValue(GENERATED_STACK);
+      await expect($('[data-testid="input-idea-description"]')).toHaveValue(GENERATED_DESCRIPTION);
 
-    // Drive the parent folder through the field itself rather than trusting
-    // the settings pre-seed in beforeEach — the homescreen may already have
-    // been mounted (and fetched its default) before that write landed, and
-    // this is the one field that determines where a real directory gets
-    // created on disk, so it must not silently fall back to the app's real
-    // default (~/Projects) and write outside the test's temp sandbox.
-    const parentFolderInput = $('[data-testid="input-idea-parent-folder"]');
-    await parentFolderInput.setValue(projectsFolder);
-    await expect(parentFolderInput).toHaveValue(projectsFolder);
+      // Drive the parent folder through the field itself rather than trusting
+      // the settings pre-seed in beforeEach — the homescreen may already have
+      // been mounted (and fetched its default) before that write landed, and
+      // this is the one field that determines where a real directory gets
+      // created on disk, so it must not silently fall back to the app's real
+      // default (~/Projects) and write outside the test's temp sandbox.
+      const parentFolderInput = $('[data-testid="input-idea-parent-folder"]');
+      await parentFolderInput.setValue(projectsFolder);
+      await expect(parentFolderInput).toHaveValue(projectsFolder);
 
-    await $('[data-testid="btn-idea-create"]').click();
+      await $('[data-testid="btn-idea-create"]').click();
+    });
     await waitForToast('success');
 
     // Lands in the new workspace with its lone "main" worktree already active.

@@ -1,6 +1,6 @@
 import { api } from '../../api.js';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Spinner } from '@sproutgit/ui';
+import { useEffect, useMemo, useState } from 'react';
+import { DialogWindow, Spinner } from '@sproutgit/ui';
 import type { RefInfo, WorktreeInfo, PullRequestInfo } from '@sproutgit/types';
 import { primaryBtn, secondaryBtn, fieldLabel, fieldInput } from './dialog-classes.js';
 
@@ -20,8 +20,6 @@ function guessBaseBranch(refs: RefInfo[], headBranch: string | null): string {
 }
 
 export function CreatePrDialog({ open, worktree, refs, onClose, onToast, onCreated }: Props) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-
   const branches = useMemo(() => refs.filter(r => r.kind === 'branch').map(r => r.name), [refs]);
 
   const [title, setTitle] = useState('');
@@ -31,17 +29,11 @@ export function CreatePrDialog({ open, worktree, refs, onClose, onToast, onCreat
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open) {
-      dialog.showModal();
-      setTitle(worktree?.branch ?? '');
-      setBody('');
-      setBase(guessBaseBranch(refs, worktree?.branch ?? null));
-      setDraft(false);
-    } else {
-      dialog.close();
-    }
+    if (!open) return;
+    setTitle(worktree?.branch ?? '');
+    setBody('');
+    setBase(guessBaseBranch(refs, worktree?.branch ?? null));
+    setDraft(false);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, worktree?.path]);
 
@@ -67,9 +59,11 @@ export function CreatePrDialog({ open, worktree, refs, onClose, onToast, onCreat
     }
   }
 
+  if (!open) return null;
+
   return (
-    <dialog ref={dialogRef} onClose={onClose} className="rounded-xl shadow-xl">
-      <div className="bg-(--sg-surface) border border-(--sg-border) rounded-xl p-6 min-w-96 flex flex-col gap-4">
+    <DialogWindow title="Create Pull Request" width={460} onClose={onClose}>
+      <div className="p-6 flex flex-col gap-4">
         <h2 className="text-[15px] font-semibold m-0 text-(--sg-text)">Create Pull Request</h2>
         <p className="text-xs text-(--sg-text-dim) m-0">
           Open a PR from <strong>{worktree?.branch}</strong> into another branch.
@@ -142,6 +136,6 @@ export function CreatePrDialog({ open, worktree, refs, onClose, onToast, onCreat
           </button>
         </div>
       </div>
-    </dialog>
+    </DialogWindow>
   );
 }

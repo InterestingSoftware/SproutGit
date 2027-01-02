@@ -1,6 +1,5 @@
-import { useEffect, useRef } from 'react';
 import { AlertTriangle } from 'lucide-react';
-import { Spinner } from '@sproutgit/ui';
+import { DialogWindow, Spinner } from '@sproutgit/ui';
 import type { WorktreeHealth, WorktreeInfo } from '@sproutgit/types';
 import { secondaryBtn } from './dialog-classes.js';
 
@@ -17,19 +16,7 @@ type Props = {
 const dangerBtn = 'inline-flex items-center gap-[5px] px-3 py-[5px] rounded-[6px] border-none cursor-pointer text-xs font-medium transition-colors whitespace-nowrap bg-red-500 text-white hover:bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed';
 
 export function DeleteWorktreeDialog({ target, changeCount, health, loading, onConfirm, onCancel }: Props) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (target) {
-      dialog.showModal();
-    } else {
-      dialog.close();
-    }
-  }, [target]);
-
-  if (!target) return <dialog ref={dialogRef} />;
+  if (!target) return null;
 
   // The branch goes with the worktree, unless it's persistent or an external tool owns it.
   const deletesBranch = !!target.branch && !target.isExternal && !target.isPersistent;
@@ -37,8 +24,8 @@ export function DeleteWorktreeDialog({ target, changeCount, health, loading, onC
   const label = target.branch ?? target.path.split('/').pop() ?? target.path;
 
   return (
-    <dialog ref={dialogRef} onClose={onCancel} className="rounded-xl shadow-xl">
-      <div className="bg-(--sg-surface) border border-(--sg-border) rounded-xl p-6 min-w-[340px] max-w-[480px] flex flex-col gap-4">
+    <DialogWindow title="Remove Worktree" width={440} onClose={onCancel}>
+      <div className="p-6 flex flex-col gap-4">
         <h2 className="text-[15px] font-semibold m-0 text-(--sg-text)">Remove Worktree</h2>
         <p className="text-xs text-(--sg-text-dim) m-0">
           Remove worktree <strong>"{label}"</strong>? This deletes its folder{deletesBranch ? <> and the branch <strong>"{target.branch}"</strong></> : null}.
@@ -82,6 +69,6 @@ export function DeleteWorktreeDialog({ target, changeCount, health, loading, onC
           </button>
         </div>
       </div>
-    </dialog>
+    </DialogWindow>
   );
 }

@@ -22,7 +22,7 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
-import { gotoHash, rmWithRetry } from '../helpers.js';
+import { gotoHash, inDialog, rmWithRetry } from '../helpers.js';
 import { captureScreenshotVariants } from '../helpers/screenshots.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -535,28 +535,29 @@ describe('Hero screenshots @screenshots', () => {
     await hooksBtn.waitForDisplayed({ timeout: UI_TIMEOUT });
     await hooksBtn.click();
 
-    // Wait for the modal to appear.
-    const hooksModal = $('[aria-label="Manage hooks"]');
-    await hooksModal.waitForDisplayed({ timeout: UI_TIMEOUT });
+    await inDialog(async () => {
+      // Wait for the hooks window's content.
+      const hooksModal = $('[data-testid="modal-workspace-hooks"]');
+      await hooksModal.waitForDisplayed({ timeout: UI_TIMEOUT });
 
-    // Wait until hook rows are rendered (hooks loaded from DB).
-    await browser.waitUntil(
-      async () =>
-        (await browser.execute(() => {
-          // Hook list items are rendered as divs with a font-medium child
-          // inside the left panel of the modal.
-          const modal = document.querySelector('[aria-label="Manage hooks"]');
-          if (!modal) return false;
-          return modal.querySelectorAll('[class*="font-medium"]').length >= 3;
-        })) as boolean,
-      { timeout: UI_TIMEOUT, interval: 200 }
-    );
-    // Let entrance animations finish.
-    await browser.pause(400);
+      // Wait until hook rows are rendered (hooks loaded from DB).
+      await browser.waitUntil(
+        async () =>
+          (await browser.execute(() => {
+            // Hook list items are rendered as divs with a font-medium child
+            // inside the left panel of the modal.
+            const modal = document.querySelector('[data-testid="modal-workspace-hooks"]');
+            if (!modal) return false;
+            return modal.querySelectorAll('[class*="font-medium"]').length >= 3;
+          })) as boolean,
+        { timeout: UI_TIMEOUT, interval: 200 }
+      );
+      // Let entrance animations finish.
+      await browser.pause(400);
 
-    await captureScreenshotVariants('hooks/management');
+      await captureScreenshotVariants('hooks/management');
 
-    // Close the modal.
-    await browser.execute(() => { document.body.click(); });
+      await $('[data-testid="btn-close-hooks"]').click();
+    });
   });
 });

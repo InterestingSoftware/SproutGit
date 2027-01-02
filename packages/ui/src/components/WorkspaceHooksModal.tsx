@@ -8,6 +8,7 @@ import type {
   HookListResult,
   HookUpsertInput,
 } from '@sproutgit/types';
+import { DialogWindow } from './DialogWindow.js';
 import { Spinner } from './Spinner.js';
 import { Select } from './Select.js';
 import { MonacoEditor } from './MonacoEditor.js';
@@ -591,20 +592,16 @@ export function WorkspaceHooksModal({ open, workspacePath, worktreePath, api, on
   const sectionCard = 'rounded-lg border border-(--sg-border-subtle) bg-(--sg-surface-subtle) p-3 flex flex-col gap-2';
 
   return (
-    <div
-      className="fixed inset-0 z-200 bg-black/45 flex items-center justify-center"
-      onClick={() => void handleClose()}
-      data-testid="modal-workspace-hooks-backdrop"
+    <DialogWindow
+      title="Workspace Hooks"
+      width={1000}
+      height={680}
+      onClose={() => void handleClose()}
+      // Escape is easy to press while editing a script, and an unnamed draft isn't saved.
+      closeOnEscape={false}
+      data-testid="modal-workspace-hooks"
     >
-      <div
-        className="bg-(--sg-surface) border border-(--sg-border) rounded-xl shadow-[0_20px_60px_rgba(0,0,0,0.25)] flex flex-col overflow-hidden"
-        style={{ minWidth: 560, maxWidth: 1100, width: '92vw', maxHeight: '88vh' }}
-        onClick={e => e.stopPropagation()}
-        role="dialog"
-        aria-modal
-        aria-label="Manage hooks"
-        data-testid="modal-workspace-hooks"
-      >
+      <div className="flex h-full flex-col overflow-hidden">
         <div className="px-5 py-4 border-b border-(--sg-border) shrink-0 bg-linear-to-r from-[rgba(25,172,92,0.12)] to-transparent">
           <div className="flex items-start justify-between gap-4">
             <div>
@@ -630,7 +627,7 @@ export function WorkspaceHooksModal({ open, workspacePath, worktreePath, api, on
               >
                 <Plus size={12} /> New hook
               </button>
-              <button className={iconBtn} disabled={savingDraft} onClick={() => void handleClose()}>
+              <button className={iconBtn} disabled={savingDraft} onClick={() => void handleClose()} title="Close" data-testid="btn-close-hooks">
                 <X size={14} />
               </button>
             </div>
@@ -1007,6 +1004,6 @@ export function WorkspaceHooksModal({ open, workspacePath, worktreePath, api, on
           )}
         </div>
       </div>
-    </div>
+    </DialogWindow>
   );
 }

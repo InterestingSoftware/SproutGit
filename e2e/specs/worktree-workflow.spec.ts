@@ -1,6 +1,6 @@
 import { execSync } from 'child_process';
 import { join } from 'path';
-import { gotoHash, createTestRepo, closeAndCleanup, monitorErrors, waitForToast } from '../helpers.js';
+import { gotoHash, createTestRepo, closeAndCleanup, monitorErrors, waitForToast, inDialog } from '../helpers.js';
 
 /**
  * Import a repo via the API (converts it to the bare + managed-worktree
@@ -25,9 +25,11 @@ async function importAndNavigate(sourceRepoPath: string): Promise<void> {
  */
 async function createWorktree(branchName: string): Promise<void> {
   await $('[data-testid="btn-open-create-worktree"]').click();
-  await expect($('[data-testid="input-new-branch"]')).toBeDisplayed();
-  await $('[data-testid="input-new-branch"]').setValue(branchName);
-  await $('[data-testid="btn-create-worktree"]').click();
+  await inDialog(async () => {
+    await expect($('[data-testid="input-new-branch"]')).toBeDisplayed();
+    await $('[data-testid="input-new-branch"]').setValue(branchName);
+    await $('[data-testid="btn-create-worktree"]').click();
+  });
   await expect($(`[data-testid="worktree-item"][data-branch="${branchName}"]`)).toBeDisplayed();
 }
 
@@ -86,8 +88,10 @@ describe('worktree workflow', () => {
       .$('.//button[contains(.,"Remove Worktree")]')
       .click();
 
-    await expect($('[data-testid="btn-confirm-delete-worktree"]')).toBeDisplayed();
-    await $('[data-testid="btn-confirm-delete-worktree"]').click();
+    await inDialog(async () => {
+      await expect($('[data-testid="btn-confirm-delete-worktree"]')).toBeDisplayed();
+      await $('[data-testid="btn-confirm-delete-worktree"]').click();
+    });
 
     // Worktree disappears and a success toast with an Undo action appears.
     await expect(
@@ -110,9 +114,11 @@ describe('worktree workflow', () => {
     await importAndNavigate(testRepo);
 
     await $('[data-testid="btn-open-create-worktree"]').click();
-    await $('[data-testid="btn-branch-type-persistent"]').click();
-    await $('[data-testid="input-new-branch"]').setValue('integration');
-    await $('[data-testid="btn-create-worktree"]').click();
+    await inDialog(async () => {
+      await $('[data-testid="btn-branch-type-persistent"]').click();
+      await $('[data-testid="input-new-branch"]').setValue('integration');
+      await $('[data-testid="btn-create-worktree"]').click();
+    });
     const item = $('[data-testid="worktree-item"][data-branch="integration"]');
     await expect(item).toHaveText(/Persistent/);
 
@@ -120,8 +126,10 @@ describe('worktree workflow', () => {
       const row = document.querySelector('[data-testid="worktree-item"][data-branch="integration"]');
       row!.querySelector<HTMLElement>('[data-testid="btn-delete-worktree"]')!.click();
     });
-    await expect($('[data-testid="delete-worktree-keeps-branch"]')).toBeDisplayed();
-    await $('[data-testid="btn-confirm-delete-worktree"]').click();
+    await inDialog(async () => {
+      await expect($('[data-testid="delete-worktree-keeps-branch"]')).toBeDisplayed();
+      await $('[data-testid="btn-confirm-delete-worktree"]').click();
+    });
     await expect(item).not.toExist();
 
     const root = join(testRepo, '.sproutgit', 'root');

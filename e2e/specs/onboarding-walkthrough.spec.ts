@@ -16,7 +16,7 @@ import { execSync } from 'child_process';
 import { mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { goHome, gotoHash, monitorErrors, closeAndCleanup, cleanupRepo } from '../helpers.js';
+import { goHome, gotoHash, monitorErrors, closeAndCleanup, cleanupRepo, inDialog } from '../helpers.js';
 
 const HOME_TOUR_SETTING_KEY = 'onboardingHomeTourDismissed';
 
@@ -155,7 +155,9 @@ describe('onboarding walkthrough', () => {
       await expect(emptyState).toHaveText(/Launch an AI agent right inside it/);
 
       await $('[data-testid="btn-create-first-worktree"]').click();
-      await expect($('[data-testid="input-new-branch"]')).toBeDisplayed();
+      await inDialog(async () => {
+        await expect($('[data-testid="input-new-branch"]')).toBeDisplayed();
+      });
       await assertNoErrors();
     } finally {
       await closeAndCleanup(workspacePath);

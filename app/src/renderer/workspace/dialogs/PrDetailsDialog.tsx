@@ -1,6 +1,6 @@
 import { api } from '../../api.js';
-import { useEffect, useRef, useState } from 'react';
-import { Spinner } from '@sproutgit/ui';
+import { useState } from 'react';
+import { DialogWindow, Spinner } from '@sproutgit/ui';
 import {
   ExternalLink,
   CircleCheck,
@@ -102,19 +102,11 @@ function CheckRow({ worktreePath, check }: { worktreePath: string; check: PullRe
 }
 
 export function PrDetailsDialog({ open, worktree, status, onClose, onToast }: Props) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const [mergeMethod, setMergeMethod] = useState<MergeMethod>('merge');
 
   const worktreePath = worktree?.path ?? '';
   const setReadyMutation = useSetPrReady(worktreePath);
   const mergeMutation = useMergePr(worktreePath);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open) dialog.showModal();
-    else dialog.close();
-  }, [open]);
 
   const pr = status?.pullRequest ?? null;
 
@@ -154,9 +146,11 @@ export function PrDetailsDialog({ open, worktree, status, onClose, onToast }: Pr
   const canChangeReadiness = pr?.state === 'open';
   const canMerge = pr?.state === 'open' && !pr.draft;
 
+  if (!open) return null;
+
   return (
-    <dialog ref={dialogRef} onClose={onClose} className="rounded-xl shadow-xl">
-      <div className="bg-(--sg-surface) border border-(--sg-border) rounded-xl p-6 min-w-[26rem] flex flex-col gap-4" data-testid="pr-details-dialog">
+    <DialogWindow title="Pull Request" width={500} onClose={onClose}>
+      <div className="p-6 flex flex-col gap-4" data-testid="pr-details-dialog">
         {!pr ? (
           <>
             <p className="text-xs text-(--sg-text-dim)">
@@ -250,6 +244,6 @@ export function PrDetailsDialog({ open, worktree, status, onClose, onToast }: Pr
           </>
         )}
       </div>
-    </dialog>
+    </DialogWindow>
   );
 }

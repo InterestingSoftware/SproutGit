@@ -20,8 +20,8 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
-import { rmWithRetry } from '../helpers.js';
-import { captureNamedScreenshot, forceTheme } from '../helpers/screenshots.js';
+import { inDialog, rmWithRetry } from '../helpers.js';
+import { captureNamedScreenshot, forceTheme, showPictureOverPage } from '../helpers/screenshots.js';
 
 const UI_TIMEOUT = 20_000;
 
@@ -79,6 +79,8 @@ function mergeNoFf(repoPath: string, ref: string, message: string, seq: number) 
 function createDemoRepo(): string {
   const repoPath = mkdtempSync(join(tmpdir(), 'sg-demo-repo-'));
   runGit(repoPath, ['init', '-b', 'main']);
+  // Marks it as a workspace from an old build, so the app opens it instead of asking to import it.
+  mkdirSync(join(repoPath, '.sproutgit', 'metadata'), { recursive: true });
   runGit(repoPath, ['config', 'user.email', 'test@sproutgit.test']);
   runGit(repoPath, ['config', 'user.name', 'SproutGit Test']);
 
@@ -201,12 +203,28 @@ async function frame(name: string, holdMs = 0): Promise<void> {
   await captureNamedScreenshot(`demo/${name}`);
 }
 
+/** Every frame must be the size of the app window, so the dialog's own window is drawn over it. */
+async function dialogFrame(name: string, fill?: () => Promise<void>): Promise<void> {
+  let picture = '';
+  await inDialog(async () => {
+    await $('[data-testid="input-new-branch"]').waitForDisplayed({ timeout: UI_TIMEOUT });
+    await fill?.();
+    await browser.pause(250);
+    picture = await browser.takeScreenshot();
+  });
+  const removePicture = await showPictureOverPage(picture);
+  await frame(name);
+  await removePicture();
+}
+
 async function createWorktreeViaUi(branch: string): Promise<void> {
   await $('[data-testid="btn-open-create-worktree"]').click();
   const input = $('[data-testid="input-new-branch"]');
-  await input.waitForDisplayed({ timeout: UI_TIMEOUT });
-  await input.setValue(branch);
-  await $('[data-testid="btn-create-worktree"]').click();
+  await inDialog(async () => {
+    await input.waitForDisplayed({ timeout: UI_TIMEOUT });
+    await input.setValue(branch);
+    await $('[data-testid="btn-create-worktree"]').click();
+  });
   await $(`[data-testid="worktree-item"][data-branch="${branch}"]`).waitForDisplayed({ timeout: UI_TIMEOUT });
 }
 
@@ -252,11 +270,9 @@ describe('Demo GIF frame capture @demo-gif', () => {
 
     // ── Beat 2: spin up three worktrees for three parallel tasks ─────────────
     await $('[data-testid="btn-open-create-worktree"]').click();
-    await $('[data-testid="input-new-branch"]').waitForDisplayed({ timeout: UI_TIMEOUT });
-    await frame('02-new-worktree-dialog', 250);
-    await $('[data-testid="input-new-branch"]').setValue('auth-refresh');
-    await frame('03-new-worktree-typed', 200);
-    await $('[data-testid="btn-create-worktree"]').click();
+    await dialogFrame('02-new-worktree-dialog');
+    await dialogFrame('03-new-worktree-typed', () => $('[data-testid="input-new-branch"]').setValue('auth-refresh'));
+    await inDialog(() => $('[data-testid="btn-create-worktree"]').click());
     await $('[data-testid="worktree-item"][data-branch="auth-refresh"]').waitForDisplayed({ timeout: UI_TIMEOUT });
     await frame('04-worktree-auth-created', 300);
 

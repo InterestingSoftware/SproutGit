@@ -2,7 +2,7 @@ import { execSync } from 'child_process';
 import { mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { gotoHash, monitorErrors, closeAndCleanup } from '../helpers.js';
+import { gotoHash, monitorErrors, closeAndCleanup, inDialog } from '../helpers.js';
 
 /**
  * Sidebar collapse: toggle button, Cmd/Ctrl+B shortcut, and worktree switching
@@ -39,9 +39,11 @@ async function importAndNavigate(sourceRepoPath: string): Promise<{ workspacePat
 
 async function createWorktree(branchName: string): Promise<void> {
   await $('[data-testid="btn-open-create-worktree"]').click();
-  await expect($('[data-testid="input-new-branch"]')).toBeDisplayed();
-  await $('[data-testid="input-new-branch"]').setValue(branchName);
-  await $('[data-testid="btn-create-worktree"]').click();
+  await inDialog(async () => {
+    await expect($('[data-testid="input-new-branch"]')).toBeDisplayed();
+    await $('[data-testid="input-new-branch"]').setValue(branchName);
+    await $('[data-testid="btn-create-worktree"]').click();
+  });
   await expect($(`[data-testid="worktree-item"][data-branch="${branchName}"]`)).toBeDisplayed();
 }
 

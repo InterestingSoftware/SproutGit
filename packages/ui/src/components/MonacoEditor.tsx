@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { loader } from '@monaco-editor/react';
 import * as monacoApi from 'monaco-editor';
 import 'monaco-editor/languages/definitions/shell/register';
@@ -194,7 +195,9 @@ export function MonacoEditor({
 
       editor.onDidChangeModelContent(() => {
         if (suppressRef.current) return;
-        onChange?.(editor.getValue());
+        // Render now: in a DialogWindow React can't see that this is a keypress and
+        // would render later, putting back a `value` older than what's been typed.
+        flushSync(() => onChange?.(editor.getValue()));
       });
     }).catch(() => undefined);
 

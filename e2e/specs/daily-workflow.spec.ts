@@ -6,7 +6,7 @@
  * workspace, and cleans up afterwards.
  */
 
-import { gotoHash, monitorErrors, waitForToast, closeAndCleanup } from '../helpers.js';
+import { gotoHash, monitorErrors, waitForToast, closeAndCleanup, inDialog } from '../helpers.js';
 import { execSync } from 'child_process';
 import { mkdtempSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
@@ -47,16 +47,18 @@ async function importAndNavigate(
  */
 async function createWorktree(branchName: string, sourceRef?: string): Promise<void> {
   await $('[data-testid="btn-open-create-worktree"]').click();
-  await expect($('[data-testid="input-new-branch"]')).toBeDisplayed();
+  await inDialog(async () => {
+    await expect($('[data-testid="input-new-branch"]')).toBeDisplayed();
 
-  if (sourceRef) {
-    await $('[data-testid="from-ref-container"] button').click();
-    await $('[data-testid="from-ref-container"] input').setValue(sourceRef);
-    await browser.keys('Enter');
-  }
+    if (sourceRef) {
+      await $('[data-testid="from-ref-container"] button').click();
+      await $('[data-testid="from-ref-container"] input').setValue(sourceRef);
+      await browser.keys('Enter');
+    }
 
-  await $('[data-testid="input-new-branch"]').setValue(branchName);
-  await $('[data-testid="btn-create-worktree"]').click();
+    await $('[data-testid="input-new-branch"]').setValue(branchName);
+    await $('[data-testid="btn-create-worktree"]').click();
+  });
 
   // Wait for the new worktree item to appear in the sidebar.
   await expect($(`[data-testid="worktree-item"][data-branch="${branchName}"]`)).toBeDisplayed();
@@ -200,8 +202,10 @@ describe('daily workflow', () => {
         .click();
 
       // Confirm deletion in the dialog.
-      await expect($('[data-testid="btn-confirm-delete-worktree"]')).toBeDisplayed();
-      await $('[data-testid="btn-confirm-delete-worktree"]').click();
+      await inDialog(async () => {
+        await expect($('[data-testid="btn-confirm-delete-worktree"]')).toBeDisplayed();
+        await $('[data-testid="btn-confirm-delete-worktree"]').click();
+      });
 
       // bugfix/merged-fix should disappear from the sidebar; a success toast appears.
       await expect(

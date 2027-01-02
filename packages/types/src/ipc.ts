@@ -165,6 +165,10 @@ export const IPC = {
   EVENT_UPDATE_ERROR: 'event:updateError',
   // ── Native dialogs ───────────────────────────────────────────────────────
   DIALOG_SHOW_OPEN: 'dialog:showOpen',
+  // ── Dialog windows (the app's own dialogs, see DialogWindow in @sproutgit/ui) ──
+  DIALOG_WINDOW_FIT: 'dialogWindow:fit',
+  DIALOG_WINDOW_CLOSE: 'dialogWindow:close',
+  EVENT_DIALOG_WINDOW_CLOSE_REQUESTED: 'event:dialogWindowCloseRequested',
   // ── Window controls ──────────────────────────────────────────────────────
   WINDOW_MINIMIZE: 'window:minimize',
   WINDOW_MAXIMIZE: 'window:maximize',
@@ -198,6 +202,7 @@ export const IPC = {
 // Both the preload's `ipcInvoke` and the main's `ipcHandle` enforce this map,
 // so a mismatch is a compile error rather than a runtime crash.
 
+import type { DialogWindowSize } from './dialog-window.js';
 import type {
   GitInfo,
   WorktreeInfo,
@@ -394,6 +399,9 @@ export type IpcMap = {
   'update:install': { args: []; result: void };
   // ── Native dialogs ────────────────────────────────────────────────────────
   'dialog:showOpen': { args: [opts: { title?: string; defaultPath?: string; properties?: string[] }]; result: string[] };
+  // ── Dialog windows ───────────────────────────────────────────────────────
+  'dialogWindow:fit':   { args: [id: string, size: DialogWindowSize]; result: void };
+  'dialogWindow:close': { args: [id: string];                         result: void };
   // ── Window controls ───────────────────────────────────────────────────────
   'window:minimize':    { args: []; result: void };
   'window:maximize':    { args: []; result: void };

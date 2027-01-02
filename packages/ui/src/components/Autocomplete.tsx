@@ -60,8 +60,10 @@ export function Autocomplete<T = string>({
         setQuery('');
       }
     };
-    document.addEventListener('mousedown', handler);
-    return () => document.removeEventListener('mousedown', handler);
+    // Not the global `document`: this may be inside a DialogWindow.
+    const doc = containerRef.current?.ownerDocument ?? document;
+    doc.addEventListener('mousedown', handler);
+    return () => doc.removeEventListener('mousedown', handler);
   }, [open]);
 
   // Scroll active item into view.
@@ -88,6 +90,7 @@ export function Autocomplete<T = string>({
       const opt = filtered[activeIdx];
       if (opt) select(opt);
     } else if (e.key === 'Escape') {
+      e.preventDefault(); // closes the list, not the dialog around it
       setOpen(false);
       setQuery('');
     }
