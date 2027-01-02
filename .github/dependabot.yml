@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Skip releases under a week old, so a hijacked one is usually pulled before
+    # it reaches a PR. Security updates are not delayed.
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ['*']
@@ -12,6 +16,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       all-deps:
         patterns: ['*']
