@@ -1,5 +1,5 @@
 import { api } from '../api.js';
-import { createRootRoute, Outlet, useNavigate } from '@tanstack/react-router';
+import { createRootRoute, Outlet, useNavigate, useRouter } from '@tanstack/react-router';
 import { HookProgressOverlay, ToastContainer, ErrorModal, type ToastData, type ToastAction, type ErrorModalData } from '@sproutgit/ui';
 import { useState, useEffect } from 'react';
 import { ToastContext, setGlobalToast } from '../toast-context.js';
@@ -10,6 +10,7 @@ function RootLayout() {
   const [toasts, setToasts] = useState<ToastData[]>([]);
   const [globalError, setGlobalError] = useState<ErrorModalData | null>(null);
   const navigate = useNavigate();
+  const router = useRouter();
 
   function addToast(message: string, variant: ToastData['variant'] = 'info', action?: ToastAction) {
     const id = crypto.randomUUID();
@@ -64,6 +65,14 @@ function RootLayout() {
       offOpenWorkspace();
     };
   }, [navigate]);
+
+  // Screens opened from the macOS menu bar (see app/src/main/app-menu.ts).
+  useEffect(() => {
+    const offNavigate = api.onNavigate((route: string) => router.history.push(route));
+    return () => {
+      offNavigate();
+    };
+  }, [router]);
 
   // "New Window" shortcut. On macOS this is already handled by the native
   // File → New Window menu item (Cmd+N) — binding it here too would open two

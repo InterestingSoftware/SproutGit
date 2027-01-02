@@ -180,6 +180,8 @@ export const IPC = {
   EVENT_WINDOW_LEAVE_FULLSCREEN: 'event:windowLeaveFullscreen',
   // Fired by main when the OS opens a file/URL that should navigate to a workspace.
   EVENT_OPEN_WORKSPACE: 'event:openWorkspace',
+  // Fired by main when a macOS menu item opens a screen. Carries a renderer route.
+  EVENT_NAVIGATE: 'event:navigate',
   // ── Issue tracker ────────────────────────────────────────────────────────
   ISSUETRACKER_LIST: 'issuetracker:list',
   // ── Providers ────────────────────────────────────────────────────────────

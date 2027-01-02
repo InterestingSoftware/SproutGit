@@ -30,6 +30,7 @@ import { enableDialogWindows, registerDialogWindowHandlers } from './dialog-wind
 import { registerGlobalErrorHandlers } from './global-error-handlers.js';
 import { initShellPath } from './shell-path.js';
 import { stopAllMcpServers } from './mcp-bridge.js';
+import { installAppMenu } from './app-menu.js';
 import { openConfigDb } from '@sproutgit/database';
 import { IPC } from '@sproutgit/types';
 
@@ -87,81 +88,7 @@ function getMainWindow(): BrowserWindow | null { return mainWindow; }
 // (and forwarded once the renderer is up, since ErrorModal subscribes on mount).
 registerGlobalErrorHandlers();
 
-// ── macOS application menu ────────────────────────────────────────────────────
-// Without an explicit menu, Cmd+C / Cmd+V / Cmd+Z etc. don't work on macOS.
-
-function buildMenu(): void {
-  const template: Electron.MenuItemConstructorOptions[] = [
-    {
-      label: app.name,
-      submenu: [
-        { role: 'about' },
-        { type: 'separator' },
-        { role: 'services' },
-        { type: 'separator' },
-        { role: 'hide' },
-        { role: 'hideOthers' },
-        { role: 'unhide' },
-        { type: 'separator' },
-        { role: 'quit' },
-      ],
-    },
-    {
-      label: 'File',
-      submenu: [
-        {
-          label: 'New Window',
-          accelerator: 'CmdOrCtrl+N',
-          click: () => { openNewWindow(); },
-        },
-      ],
-    },
-    {
-      label: 'Edit',
-      submenu: [
-        { role: 'undo' },
-        { role: 'redo' },
-        { type: 'separator' },
-        { role: 'cut' },
-        { role: 'copy' },
-        { role: 'paste' },
-        { role: 'pasteAndMatchStyle' },
-        { role: 'delete' },
-        { role: 'selectAll' },
-      ],
-    },
-    {
-      label: 'View',
-      submenu: [
-        { role: 'reload' },
-        { role: 'forceReload' },
-        ...(process.env['NODE_ENV'] === 'development'
-          ? [{ role: 'toggleDevTools' as const }]
-          : []),
-        { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
-        { type: 'separator' },
-        { role: 'togglefullscreen' },
-      ],
-    },
-    {
-      label: 'Window',
-      submenu: [
-        { role: 'minimize' },
-        { role: 'zoom' },
-        { type: 'separator' },
-        { role: 'front' },
-        { role: 'window' },
-      ],
-    },
-  ];
-
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
-}
-
-function createWindow(): BrowserWindow {
+function createWindow(route = '/'): BrowserWindow {
   const win = new BrowserWindow({
     width: 960,
     height: 620,
@@ -229,9 +156,9 @@ function createWindow(): BrowserWindow {
   });
 
   if (process.env['NODE_ENV'] === 'development' && process.env['ELECTRON_RENDERER_URL']) {
-    void win.loadURL(process.env['ELECTRON_RENDERER_URL']);
+    void win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}#${route}`);
   } else {
-    void win.loadFile(join(__dirname, '../renderer/index.html'));
+    void win.loadFile(join(__dirname, '../renderer/index.html'), { hash: route });
   }
 
   // Keep `mainWindow` pointing at a live window for the app-level concerns
@@ -245,9 +172,9 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
-/** Opens an additional app window (File → New Window / Cmd+N), landing on the home screen so the user can open a different workspace alongside whatever's already open. */
-function openNewWindow(): void {
-  const win = createWindow();
+/** Opens an additional app window (File → New Window / Cmd+N), landing on the home screen by default so the user can open a different workspace alongside whatever's already open. */
+function openNewWindow(route?: string): void {
+  const win = createWindow(route);
   mainWindow = win;
 }
 
@@ -293,16 +220,17 @@ app.whenReady().then(() => {
   // Windows/Linux: suppress the menu bar entirely (native bar is hidden, and
   // Ctrl+C/V/Z are handled by the OS without a menu).
   // Skip in E2E mode — on Linux, GTK menu init can hang with no real desktop.
+  let refreshMenu = (): void => {};
   if (process.platform === 'darwin' && !isE2EMode) {
-    buildMenu();
+    refreshMenu = installAppMenu({ configDb, getMainWindow, openNewWindow });
   } else {
     Menu.setApplicationMenu(null);
   }
-  if (isE2EMode) log.info('[e2e] skipped buildMenu, registering handlers');
+  if (isE2EMode) log.info('[e2e] skipped application menu, registering handlers');
 
   registerGitHandlers(configDb);
   if (isE2EMode) log.info('[e2e] git handlers ok');
-  registerWorkspaceHandlers(configDb);
+  registerWorkspaceHandlers(configDb, () => refreshMenu());
   if (isE2EMode) log.info('[e2e] workspace handlers ok');
   registerWorkspaceInitHandlers();
   if (isE2EMode) log.info('[e2e] workspace-init handlers ok');

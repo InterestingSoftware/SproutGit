@@ -69,7 +69,7 @@ website/                ← Astro marketing site
   - Creates `BrowserWindow` with `titleBarStyle: 'hiddenInset'` on macOS
   - Sets `app.name = 'SproutGit'` before `whenReady()`
   - Sets dock icon in dev mode via `app.dock?.setIcon()`
-  - Registers macOS application menu via `Menu.setApplicationMenu()` — **required for Cmd+C/V/Z/X to work in text inputs**
+  - Registers the macOS application menu (`installAppMenu()` in `app-menu.ts`, items in `menu-template.ts`) — **required for Cmd+C/V/Z/X to work in text inputs**. An item that opens a screen sends the renderer a route (`IPC.EVENT_NAVIGATE`), or opens a window on that route when none is open
   - Handles `open-file` event and sends `IPC.EVENT_OPEN_WORKSPACE` to renderer
 
 - **IPC handlers:** `app/src/main/ipc/`

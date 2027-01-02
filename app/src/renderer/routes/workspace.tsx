@@ -72,7 +72,8 @@ import {
 
 // ── Search params ─────────────────────────────────────────────────────────────
 
-type WorkspaceSearch = { path: string };
+/** `dialog` opens that dialog, then is dropped from the URL. */
+type WorkspaceSearch = { path: string; dialog?: "new-worktree" };
 
 // ── Workspace view ────────────────────────────────────────────────────────────
 
@@ -104,7 +105,7 @@ function WorkspaceInner() {
   const navigate = useNavigate();
   const toast = useToast();
   const qc = useQueryClient();
-  const { path: workspacePath } = useSearch({ from: workspaceRoute.id });
+  const { path: workspacePath, dialog: dialogParam } = useSearch({ from: workspaceRoute.id });
 
   // ── Zustand UI state ──────────────────────────────────────────────────
   const activeWorktree = useWorkspaceStore((s) => s.activeWorktree);
@@ -239,6 +240,14 @@ function WorkspaceInner() {
   );
   // Temporary shim — StagingPanel still uses this until it is refactored to useQuery
   const [stagingRefresh, setStagingRefresh] = useState(0);
+
+  // File → New Worktree in the macOS menu bar.
+  useEffect(() => {
+    if (!dialogParam) return;
+    setShowCommandPalette(false);
+    setShowNewWorktree(true);
+    void navigate({ to: "/workspace", search: { path: workspacePath }, replace: true });
+  }, [dialogParam, workspacePath, navigate]);
 
   // ── Mutations ─────────────────────────────────────────────────────────
   const deleteWorktreeMutation = useDeleteWorktree(gitRepoPath);
@@ -1039,6 +1048,7 @@ export const workspaceRoute = createRoute({
   path: "/workspace",
   validateSearch: (search: Record<string, unknown>): WorkspaceSearch => ({
     path: typeof search["path"] === "string" ? search["path"] : "",
+    ...(search["dialog"] === "new-worktree" && { dialog: search["dialog"] }),
   }),
   component: WorkspaceView,
 });
