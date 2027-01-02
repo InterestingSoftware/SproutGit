@@ -4,7 +4,8 @@ description: What each section of the Settings panel configures.
 ---
 
 Open **Settings** from the title bar (gear icon) or from a workspace's
-title bar. Sections that depend on an open workspace (MCP Server) show a
+title bar. On macOS you can also use **SproutGit → Settings…** (Cmd+,).
+Sections that depend on an open workspace (MCP Server) show a
 prompt to open one instead.
 
 ## Git Provider

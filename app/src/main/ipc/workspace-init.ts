@@ -205,7 +205,7 @@ async function migrateLegacyLayoutIfNeeded(workspacePath: string): Promise<void>
   await convertToBareWithWorktree(sourceRepoPath, newRoot, newWt);
 }
 
-async function inspectWorkspace(workspacePath: string): Promise<WorkspaceStatus> {
+export async function inspectWorkspace(workspacePath: string): Promise<WorkspaceStatus> {
   await migrateLegacyLayoutIfNeeded(workspacePath);
 
   const sprout = sproutDir(workspacePath);

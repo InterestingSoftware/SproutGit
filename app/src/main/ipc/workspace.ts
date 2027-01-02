@@ -122,38 +122,53 @@ export function setWorktreeMeta(args: SetWorktreeMetaArgs): void {
       .run());
 }
 
-export function registerWorkspaceHandlers(configDb: ConfigDb): void {
+/** Least recently opened first. */
+export function listRecentWorkspaces(configDb: ConfigDb): (typeof recentWorkspaces.$inferSelect)[] {
+  return configDb
+    .select()
+    .from(recentWorkspaces)
+    .orderBy(recentWorkspaces.lastOpenedAt)
+    .all();
+}
+
+export function addRecentWorkspace(configDb: ConfigDb, workspacePath: string): void {
+  log.info('[workspace] addRecentWorkspace:', workspacePath);
+  configDb
+    .insert(recentWorkspaces)
+    .values({ workspacePath, lastOpenedAt: new Date() })
+    .onConflictDoUpdate({
+      target: recentWorkspaces.workspacePath,
+      set: { lastOpenedAt: new Date() },
+    })
+    .run();
+  // Also register with the OS so macOS Dock "Open Recent" and Windows
+  // taskbar jump list stay in sync with the app's own recent list.
+  app.addRecentDocument(workspacePath);
+}
+
+export function removeRecentWorkspace(configDb: ConfigDb, workspacePath: string): void {
+  configDb
+    .delete(recentWorkspaces)
+    .where(eq(recentWorkspaces.workspacePath, workspacePath))
+    .run();
+}
+
+export function registerWorkspaceHandlers(configDb: ConfigDb, onRecentsChanged: () => void = () => {}): void {
   // ── Recent workspaces ─────────────────────────────────────────────────────
   handle(IPC.WORKSPACE_LIST_RECENT, () => {
-    const rows = configDb
-      .select()
-      .from(recentWorkspaces)
-      .orderBy(recentWorkspaces.lastOpenedAt)
-      .all();
+    const rows = listRecentWorkspaces(configDb);
     log.info('[workspace] listRecentWorkspaces: returning', rows.length, 'items');
     return rows;
   });
 
   handle(IPC.WORKSPACE_ADD_RECENT, (_e, workspacePath: string) => {
-    log.info('[workspace] addRecentWorkspace:', workspacePath);
-    configDb
-      .insert(recentWorkspaces)
-      .values({ workspacePath, lastOpenedAt: new Date() })
-      .onConflictDoUpdate({
-        target: recentWorkspaces.workspacePath,
-        set: { lastOpenedAt: new Date() },
-      })
-      .run();
-    // Also register with the OS so macOS Dock "Open Recent" and Windows
-    // taskbar jump list stay in sync with the app's own recent list.
-    app.addRecentDocument(workspacePath);
+    addRecentWorkspace(configDb, workspacePath);
+    onRecentsChanged();
   });
 
   handle(IPC.WORKSPACE_REMOVE_RECENT, (_e, workspacePath: string) => {
-    configDb
-      .delete(recentWorkspaces)
-      .where(eq(recentWorkspaces.workspacePath, workspacePath))
-      .run();
+    removeRecentWorkspace(configDb, workspacePath);
+    onRecentsChanged();
   });
 
   // ── Per-workspace UI state ──────────────────────────────────────────────────

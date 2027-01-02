@@ -620,6 +620,13 @@ const api = {
     return () => ipcRenderer.removeListener(IPC.EVENT_OPEN_WORKSPACE, listener);
   },
 
+  // ── macOS menu ────────────────────────────────────────────────────────────
+  onNavigate: (cb: (route: string) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, route: string) => cb(route);
+    ipcRenderer.on(IPC.EVENT_NAVIGATE, listener);
+    return () => ipcRenderer.removeListener(IPC.EVENT_NAVIGATE, listener);
+  },
+
   // ── GitHub OAuth ──────────────────────────────────────────────────────────
   githubAuthStatus: (): Promise<GitHubAuthStatus> =>
     invoke(IPC.GITHUB_AUTH_STATUS),

@@ -101,7 +101,7 @@ function HomeView() {
 
   // Import modal
   const [showImport, setShowImport] = useState(false);
-  const { importPath: importPathParam } = indexRoute.useSearch();
+  const { importPath: importPathParam, dialog: dialogParam } = indexRoute.useSearch();
   const [importPath, setImportPath] = useState('');
   const [importMode, setImportMode] = useState<'inPlace' | 'move' | 'copy'>('inPlace');
   const [importFolderName, setImportFolderName] = useState('');
@@ -184,6 +184,19 @@ function HomeView() {
     setShowImport(true);
     void navigate({ to: '/', replace: true });
   }, [importPathParam, navigate]);
+
+  // File → Clone Repository / Import Git Repository in the macOS menu bar.
+  useEffect(() => {
+    if (!dialogParam) return;
+    if (!cloning && !importing && !ideaCreating) {
+      if (dialogParam === 'clone') { setCloneError(''); setCloneProgress([]); } else setImportError('');
+      setShowClone(dialogParam === 'clone');
+      setShowImport(dialogParam === 'import');
+      setShowIdea(false);
+      setShowCommandPalette(false);
+    }
+    void navigate({ to: '/', replace: true });
+  }, [dialogParam, cloning, importing, ideaCreating, navigate]);
 
   useEffect(() => { if (showClone) setTimeout(() => cloneUrlRef.current?.focus(), 50); }, [showClone]);
   useEffect(() => { if (showImport) setTimeout(() => importPathRef.current?.focus(), 50); }, [showImport]);
@@ -977,8 +990,10 @@ function HomeView() {
 export const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  // `importPath` opens the import dialog for that repository.
-  validateSearch: (search: Record<string, unknown>): { importPath?: string } =>
-    typeof search['importPath'] === 'string' ? { importPath: search['importPath'] } : {},
+  // `importPath` opens the import dialog for that repository; `dialog` opens an empty one.
+  validateSearch: (search: Record<string, unknown>): { importPath?: string; dialog?: 'clone' | 'import' } => ({
+    ...(typeof search['importPath'] === 'string' && { importPath: search['importPath'] }),
+    ...((search['dialog'] === 'clone' || search['dialog'] === 'import') && { dialog: search['dialog'] }),
+  }),
   component: HomeView,
 });
