@@ -1,6 +1,6 @@
 import { api } from '../../api.js';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Spinner, Autocomplete, matchIssueRef } from '@sproutgit/ui';
+import { useEffect, useMemo, useState } from 'react';
+import { DialogWindow, Spinner, Autocomplete, matchIssueRef } from '@sproutgit/ui';
 import { validateBranchName, isLongLivedBranchName, type RefInfo, type IssueTrackerPattern, type ProviderIssue } from '@sproutgit/types';
 import { useWorkspaceStore } from '../../stores/workspace-store.js';
 import { primaryBtn, secondaryBtn, fieldLabel, fieldInput } from './dialog-classes.js';
@@ -20,9 +20,6 @@ type Props = {
 };
 
 export function NewWorktreeDialog({ open, workspacePath, gitRepoPath, managedWorktreesPath, refs, issueTrackerPatterns = [], initiatingWorktreePath, onClose, onCreated, onToast }: Props) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
-
   const [branchName, setBranchName] = useState('');
   const [branchFrom, setBranchFrom] = useState('HEAD');
   const [branchType, setBranchType] = useState<'managed' | 'persistent'>('managed');
@@ -69,17 +66,6 @@ export function NewWorktreeDialog({ open, workspacePath, gitRepoPath, managedWor
     });
   }
 
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (open) {
-      dialog.showModal();
-      setTimeout(() => inputRef.current?.focus(), 50);
-    } else {
-      dialog.close();
-    }
-  }, [open]);
-
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const trimmedBranch = branchName.trim();
@@ -120,14 +106,12 @@ export function NewWorktreeDialog({ open, workspacePath, gitRepoPath, managedWor
     }
   }
 
+  if (!open) return null;
+
   return (
-    <dialog
-      ref={dialogRef}
-      onClose={onClose}
-      className="rounded-xl shadow-[0_20px_60px_rgba(0,0,0,0.25)]"
-    >
+    <DialogWindow title="New Worktree" width={440} onClose={onClose}>
       <form
-        className="bg-(--sg-surface) border border-(--sg-border) rounded-xl p-6 min-w-80 max-w-[480px] w-full"
+        className="p-6"
         onSubmit={e => void handleSubmit(e)}
       >
         <h2 className="text-[15px] font-semibold m-0 mb-4 text-(--sg-text)">New Worktree</h2>
@@ -177,7 +161,7 @@ export function NewWorktreeDialog({ open, workspacePath, gitRepoPath, managedWor
           <label className="flex flex-col gap-1">
             <span className={fieldLabel}>Branch name</span>
             <input
-              ref={inputRef}
+              autoFocus
               className={fieldInput}
               value={branchName}
               onChange={e => { setBranchName(e.target.value); setBranchNameError(null); }}
@@ -216,6 +200,6 @@ export function NewWorktreeDialog({ open, workspacePath, gitRepoPath, managedWor
           </button>
         </div>
       </form>
-    </dialog>
+    </DialogWindow>
   );
 }

@@ -26,6 +26,7 @@ export { ResizableSidebar } from './components/ResizableSidebar.js';
 export { StagingPanel } from './components/StagingPanel.js';
 
 export { Spinner } from './components/Spinner.js';
+export { DialogWindow } from './components/DialogWindow.js';
 export { ConfirmDialog } from './components/ConfirmDialog.js';
 
 export { Toast, ToastContainer } from './components/Toast.js';

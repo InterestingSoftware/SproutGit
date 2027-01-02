@@ -6,7 +6,7 @@
  * anything on their own; they only seed the same create-hook form a
  * hand-written hook goes through.
  */
-import { gotoHash, createTestRepo, closeAndCleanup, monitorErrors } from '../helpers.js';
+import { gotoHash, createTestRepo, closeAndCleanup, monitorErrors, inDialog, waitForDialogClosed } from '../helpers.js';
 
 describe('worktree creation presets', () => {
   let testRepo: string;
@@ -24,34 +24,32 @@ describe('worktree creation presets', () => {
     await gotoHash(`/workspace?path=${encodeURIComponent(testRepo)}`);
 
     await $('[data-testid="btn-open-hooks-modal"]').click();
-    await expect($('[data-testid="modal-workspace-hooks"]')).toBeDisplayed();
+    await inDialog(async () => {
+      await expect($('[data-testid="modal-workspace-hooks"]')).toBeDisplayed();
 
-    await $('[data-testid="btn-add-hook-preset"]').click();
-    await expect($('[data-testid="context-menu"]')).toBeDisplayed();
-    await $('[data-testid="context-menu"]')
-      .$('.//button[contains(.,"Install dependencies")]')
-      .click();
+      await $('[data-testid="btn-add-hook-preset"]').click();
+      await expect($('[data-testid="context-menu"]')).toBeDisplayed();
+      await $('[data-testid="context-menu"]')
+        .$('.//button[contains(.,"Install dependencies")]')
+        .click();
 
-    // Preset only seeds the draft editor — nothing is saved or run yet.
-    await expect($('[data-testid="input-hook-name"]')).toHaveValue('Install dependencies');
-    await expect($('.monaco-editor .view-lines')).toBeDisplayed();
-    const script = await $('.monaco-editor .view-lines').getText();
-    expect(script).toContain('pnpm-lock.yaml');
+      // Preset only seeds the draft editor — nothing is saved or run yet.
+      await expect($('[data-testid="input-hook-name"]')).toHaveValue('Install dependencies');
+      await expect($('.monaco-editor .view-lines')).toBeDisplayed();
+      const script = await $('.monaco-editor .view-lines').getText();
+      expect(script).toContain('pnpm-lock.yaml');
 
-    // Closing the modal auto-saves the reviewed draft as a local hook.
-    // Dispatched directly on the backdrop node since the modal box itself
-    // covers most of the viewport, so a coordinate-based click would
-    // normally land on the (non-closing) box on top of it instead.
-    await browser.execute(() => {
-      document.querySelector('[data-testid="modal-workspace-hooks-backdrop"]')
-        ?.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      // Closing the dialog auto-saves the reviewed draft as a local hook.
+      await $('[data-testid="btn-close-hooks"]').click();
     });
-    await expect($('[data-testid="modal-workspace-hooks"]')).not.toBeDisplayed();
+    await waitForDialogClosed();
 
     await $('[data-testid="btn-open-hooks-modal"]').click();
-    await expect(
-      $('[data-testid="modal-workspace-hooks"]').$('.//div[contains(.,"Install dependencies")]')
-    ).toBeDisplayed();
+    await inDialog(async () => {
+      await expect(
+        $('[data-testid="modal-workspace-hooks"]').$('.//div[contains(.,"Install dependencies")]')
+      ).toBeDisplayed();
+    });
 
     await assertNoErrors();
   });
@@ -61,15 +59,17 @@ describe('worktree creation presets', () => {
     await gotoHash(`/workspace?path=${encodeURIComponent(testRepo)}`);
 
     await $('[data-testid="btn-open-hooks-modal"]').click();
-    await $('[data-testid="btn-add-hook-preset"]').click();
-    await expect($('[data-testid="context-menu"]')).toBeDisplayed();
+    await inDialog(async () => {
+      await $('[data-testid="btn-add-hook-preset"]').click();
+      await expect($('[data-testid="context-menu"]')).toBeDisplayed();
 
-    await expect(
-      $('[data-testid="context-menu"]').$('.//button[contains(.,"Copy .env files")]')
-    ).toBeDisplayed();
-    await expect(
-      $('[data-testid="context-menu"]').$('.//button[contains(.,"Symlink shared cache")]')
-    ).toBeDisplayed();
+      await expect(
+        $('[data-testid="context-menu"]').$('.//button[contains(.,"Copy .env files")]')
+      ).toBeDisplayed();
+      await expect(
+        $('[data-testid="context-menu"]').$('.//button[contains(.,"Symlink shared cache")]')
+      ).toBeDisplayed();
+    });
 
     await assertNoErrors();
   });

@@ -1,4 +1,4 @@
-import { gotoHash, createTestRepo, closeAndCleanup, monitorErrors } from '../helpers.js';
+import { gotoHash, createTestRepo, closeAndCleanup, monitorErrors, inDialog } from '../helpers.js';
 
 /**
  * Same deterministic, cross-platform test agent as agent-workflow.spec.ts —
@@ -40,9 +40,11 @@ async function closeAllTerminals(): Promise<void> {
 
 async function createWorktree(branchName: string): Promise<void> {
   await $('[data-testid="btn-open-create-worktree"]').click();
-  await expect($('[data-testid="input-new-branch"]')).toBeDisplayed();
-  await $('[data-testid="input-new-branch"]').setValue(branchName);
-  await $('[data-testid="btn-create-worktree"]').click();
+  await inDialog(async () => {
+    await expect($('[data-testid="input-new-branch"]')).toBeDisplayed();
+    await $('[data-testid="input-new-branch"]').setValue(branchName);
+    await $('[data-testid="btn-create-worktree"]').click();
+  });
   await expect($(`[data-testid="worktree-item"][data-branch="${branchName}"]`)).toBeDisplayed();
 }
 

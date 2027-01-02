@@ -1,4 +1,5 @@
 import { type ReactNode } from 'react';
+import { DialogWindow } from './DialogWindow.js';
 import { Spinner } from './Spinner.js';
 
 type Props = {
@@ -13,7 +14,7 @@ type Props = {
   children?: ReactNode;
 };
 
-/** Modal confirmation dialog. Rendered by the caller — wrap in a portal if needed. */
+/** Modal confirmation dialog, in its own window. */
 export function ConfirmDialog({
   title,
   message,
@@ -30,15 +31,9 @@ export function ConfirmDialog({
   const secondaryBtn = 'inline-flex items-center gap-[5px] px-3 py-[5px] rounded-[6px] cursor-pointer text-xs font-medium transition-colors whitespace-nowrap bg-transparent border border-(--sg-border) text-(--sg-text-dim) hover:bg-(--sg-surface-raised) disabled:opacity-50 disabled:cursor-not-allowed';
 
   return (
-    <div className="fixed inset-0 z-200 bg-black/45 flex items-center justify-center" onClick={onCancel}>
-      <div
-        className="bg-(--sg-surface) border border-(--sg-border) rounded-[12px] p-6 min-w-[320px] max-w-[480px] shadow-[0_20px_60px_rgba(0,0,0,0.25)]"
-        onClick={e => e.stopPropagation()}
-        role="dialog"
-        aria-modal
-        aria-labelledby="sg-dialog-title"
-      >
-        <h2 id="sg-dialog-title" className="text-[15px] font-semibold m-0 mb-[10px] text-(--sg-text)">{title}</h2>
+    <DialogWindow title={title} width={420} onClose={onCancel} data-testid="confirm-dialog">
+      <div className="p-6">
+        <h2 className="text-[15px] font-semibold m-0 mb-[10px] text-(--sg-text)">{title}</h2>
         {message && <p className="text-[13px] text-(--sg-text-dim) m-0 mb-4">{message}</p>}
         {children}
         <div className="flex gap-2 justify-end mt-5">
@@ -54,6 +49,6 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </DialogWindow>
   );
 }
