@@ -121,9 +121,15 @@ export function DialogWindow({ title, width, height, onClose, closeOnEscape = tr
       lastHeight = next;
       void window.api.fitDialogWindow(id, { width, height: next, resizable: height !== undefined }).catch(() => undefined);
     };
-    const resizes = new ResizeObserver(fit);
+    // The dialog's own observer: the app window's only reports when that window repaints.
+    const view = host.ownerDocument.defaultView as (Window & typeof globalThis) | null;
+    const resizes = new (view ?? window).ResizeObserver(fit);
     const changes = new MutationObserver(fit);
     void stylesLoadedRef.current.then(() => {
+      // Measuring starts the fonts loading. They change how text wraps, so wait briefly for them.
+      void content.scrollHeight;
+      return Promise.race([host.ownerDocument.fonts?.ready, new Promise(resolve => { setTimeout(resolve, 300); })]);
+    }).then(() => {
       if (stopped) return;
       fit();
       if (height !== undefined) return;

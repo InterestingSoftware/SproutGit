@@ -17,7 +17,7 @@ const inDialog = (selector: string) => frame.contentDocument!.querySelector(sele
 beforeEach(() => {
   vi.clearAllMocks();
   frame = document.body.appendChild(document.createElement('iframe'));
-  vi.stubGlobal('ResizeObserver', class { observe() { /* no layout in jsdom */ } disconnect() { /* no layout in jsdom */ } });
+  Object.assign(frame.contentWindow!, { ResizeObserver: class { observe() { /* no layout in jsdom */ } disconnect() { /* no layout in jsdom */ } } });
   (window as unknown as { api: unknown }).api = api;
   vi.spyOn(window, 'open').mockImplementation((_url, name) => { id = name ?? ''; return frame.contentWindow; });
 });
@@ -26,7 +26,6 @@ afterEach(() => {
   cleanup();
   frame.remove();
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
 });
 
 describe('DialogWindow', () => {
