@@ -79,6 +79,8 @@ function mergeNoFf(repoPath: string, ref: string, message: string, seq: number) 
 function createDemoRepo(): string {
   const repoPath = mkdtempSync(join(tmpdir(), 'sg-demo-repo-'));
   runGit(repoPath, ['init', '-b', 'main']);
+  // Marks it as a workspace from an old build, so the app opens it instead of asking to import it.
+  mkdirSync(join(repoPath, '.sproutgit', 'metadata'), { recursive: true });
   runGit(repoPath, ['config', 'user.email', 'test@sproutgit.test']);
   runGit(repoPath, ['config', 'user.name', 'SproutGit Test']);
 
