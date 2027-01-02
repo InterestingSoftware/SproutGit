@@ -1,4 +1,5 @@
 export * from './git.js';
+export * from './dialog-window.js';
 export * from './workspace.js';
 export * from './hooks.js';
 export * from './github.js';

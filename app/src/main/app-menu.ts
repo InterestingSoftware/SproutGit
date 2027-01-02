@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, Menu } from 'electron';
 import type { openConfigDb } from '@sproutgit/database';
 import { IPC } from '@sproutgit/types';
+import { openDialogOver } from './dialog-windows.js';
 import { addRecentWorkspace, listRecentWorkspaces, removeRecentWorkspace } from './ipc/workspace.js';
 import { inspectWorkspace } from './ipc/workspace-init.js';
 import { log } from './telemetry.js';
@@ -76,7 +77,8 @@ export function installAppMenu({ configDb, getMainWindow, openNewWindow }: AppMe
 
   async function openFolder(): Promise<void> {
     const options: Electron.OpenDialogOptions = { title: 'Open SproutGit Workspace', properties: ['openDirectory'] };
-    const win = targetWindow();
+    const target = targetWindow();
+    const win = target && (openDialogOver(target) ?? target);
     const { filePaths } = await (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options));
     if (filePaths[0]) await openPath(filePaths[0], false);
   }

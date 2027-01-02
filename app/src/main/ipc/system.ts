@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { resolveCommandPath, splitCommand } from "./tool-test-helpers.js";
 import { shellPathReady } from "../shell-path.js";
 import { handle } from "./handle.js";
+import { openDialogOver } from "../dialog-windows.js";
 
 const exec = promisify(execFile);
 
@@ -259,14 +260,14 @@ export function registerSystemHandlers(): void {
         >;
       },
     ) => {
-      const win = BrowserWindow.fromWebContents(event.sender) ?? undefined;
+      const win = BrowserWindow.fromWebContents(event.sender) ?? BrowserWindow.getAllWindows()[0]!;
       const dialogOptions: Electron.OpenDialogOptions = {
         title: opts.title ?? "Open",
         properties: opts.properties ?? ["openDirectory"],
       };
       if (opts.defaultPath) dialogOptions.defaultPath = opts.defaultPath;
       const result = await dialog.showOpenDialog(
-        win ?? BrowserWindow.getAllWindows()[0]!,
+        openDialogOver(win) ?? win,
         dialogOptions,
       );
       return result.canceled ? [] : result.filePaths;

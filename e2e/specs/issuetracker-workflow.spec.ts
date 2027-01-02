@@ -3,7 +3,7 @@
  * worktree-creation issue tagging.
  */
 
-import { gotoHash, createTestRepo, closeAndCleanup, monitorErrors } from '../helpers.js';
+import { gotoHash, createTestRepo, closeAndCleanup, monitorErrors, inDialog } from '../helpers.js';
 import { execSync } from 'child_process';
 import { writeFileSync, realpathSync } from 'fs';
 import { join } from 'path';
@@ -67,16 +67,19 @@ describe('.issuetracker support', () => {
     const { workspacePath } = await importAndNavigate(testRepo);
 
     await $('[data-testid="btn-open-create-worktree"]').click();
-    await expect($('[data-testid="input-new-worktree-issue"]')).toBeDisplayed();
+    let branchName = '';
+    await inDialog(async () => {
+      await expect($('[data-testid="input-new-worktree-issue"]')).toBeDisplayed();
 
-    await $('[data-testid="input-new-branch"]').setValue('fix-thing');
-    await $('[data-testid="input-new-worktree-issue"]').setValue('TEST-42');
-    await $('[data-testid="input-new-branch"]').click(); // blur the issue field, triggering derivation
+      await $('[data-testid="input-new-branch"]').setValue('fix-thing');
+      await $('[data-testid="input-new-worktree-issue"]').setValue('TEST-42');
+      await $('[data-testid="input-new-branch"]').click(); // blur the issue field, triggering derivation
 
-    const branchName = await $('[data-testid="input-new-branch"]').getValue();
-    expect(branchName).toBe('TEST-42-fix-thing');
+      branchName = await $('[data-testid="input-new-branch"]').getValue();
+      expect(branchName).toBe('TEST-42-fix-thing');
 
-    await $('[data-testid="btn-create-worktree"]').click();
+      await $('[data-testid="btn-create-worktree"]').click();
+    });
     const worktreeItem = $(`[data-testid="worktree-item"][data-branch="${branchName}"]`);
     await expect(worktreeItem).toBeDisplayed();
     const worktreePath = await worktreeItem.getAttribute('data-path') as string;

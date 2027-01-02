@@ -21,10 +21,12 @@ type ContextMenuState = {
   items: MenuItem[];
   x: number;
   y: number;
+  /** The window the menu was opened from, which may be a DialogWindow. */
+  view: Window;
 };
 
 const ContextMenuCtx = createContext<{
-  show: (items: MenuItem[], x: number, y: number) => void;
+  show: (items: MenuItem[], x: number, y: number, view: Window) => void;
   hide: () => void;
 } | null>(null);
 
@@ -33,8 +35,8 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const show = (items: MenuItem[], x: number, y: number) => {
-    setMenu({ items, x, y });
+  const show = (items: MenuItem[], x: number, y: number, view: Window) => {
+    setMenu({ items, x, y, view });
     setPosition({ x, y });
   };
 
@@ -46,10 +48,11 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
   useLayoutEffect(() => {
     if (!menu || !menuRef.current) return;
     const rect = menuRef.current.getBoundingClientRect();
+    const { innerWidth, innerHeight } = menu.view;
     let nextX = menu.x;
     let nextY = menu.y;
-    if (nextX + rect.width > window.innerWidth - 8) nextX = window.innerWidth - rect.width - 8;
-    if (nextY + rect.height > window.innerHeight - 8) nextY = window.innerHeight - rect.height - 8;
+    if (nextX + rect.width > innerWidth - 8) nextX = innerWidth - rect.width - 8;
+    if (nextY + rect.height > innerHeight - 8) nextY = innerHeight - rect.height - 8;
     if (nextX < 8) nextX = 8;
     if (nextY < 8) nextY = 8;
     if (!position || position.x !== nextX || position.y !== nextY) {
@@ -59,12 +62,13 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!menu) return;
+    const { view } = menu;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') hide(); };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('mousedown', hide);
+    view.addEventListener('keydown', onKey);
+    view.addEventListener('mousedown', hide);
     return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('mousedown', hide);
+      view.removeEventListener('keydown', onKey);
+      view.removeEventListener('mousedown', hide);
     };
   }, [menu]);
 
@@ -108,7 +112,7 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
               )
           )}
         </div>,
-        document.body,
+        menu.view.document.body,
       )}
     </ContextMenuCtx.Provider>
   );
@@ -121,13 +125,14 @@ export function useContextMenu() {
 
   const open = (e: React.MouseEvent, items: MenuItem[]) => {
     e.preventDefault();
+    const view = e.currentTarget.ownerDocument.defaultView ?? window;
     // A button pressed with the keyboard has no pointer position, so the menu opens under it.
     if (e.type === 'click' && e.detail === 0) {
       const rect = e.currentTarget.getBoundingClientRect();
-      ctx.show(items, rect.left, rect.bottom);
+      ctx.show(items, rect.left, rect.bottom, view);
       return;
     }
-    ctx.show(items, e.clientX, e.clientY);
+    ctx.show(items, e.clientX, e.clientY, view);
   };
 
   return { open };

@@ -373,3 +373,21 @@ export async function captureScreenshotVariants(name: string): Promise<void> {
   // Restore light as the default for subsequent interactions.
   await forceTheme('light');
 }
+
+/**
+ * Shows a screenshot of a dialog window over the current page, where the
+ * dialog sits on a real screen. Returns a function that removes it.
+ */
+export async function showPictureOverPage(base64Png: string): Promise<() => Promise<void>> {
+  await browser.execute(async (data: string) => {
+    const picture = document.createElement('img');
+    picture.id = 'sg-dialog-picture';
+    picture.src = `data:image/png;base64,${data}`;
+    picture.style.cssText =
+      'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);z-index:99999;border-radius:10px;box-shadow:0 20px 60px rgba(0,0,0,.4)';
+    await picture.decode();
+    picture.style.width = `${picture.naturalWidth / window.devicePixelRatio}px`;
+    document.body.appendChild(picture);
+  }, base64Png);
+  return () => browser.execute(() => { document.getElementById('sg-dialog-picture')?.remove(); });
+}

@@ -148,6 +148,12 @@ Exposes `window.api` (and types `Window.Api`) via `contextBridge`.
 - Custom variable prefix: `--sg-*`
 - **Icons:** use `lucide-react` for all renderer/UI icons. Do not introduce new icon libraries, emoji glyphs, or ad-hoc inline icon text when a Lucide icon exists.
 
+### Dialogs
+
+- Every modal dialog is a `DialogWindow` from `@sproutgit/ui`, which opens its own OS window (a sheet on macOS) so a small app window can't cut it off. Don't add `<dialog>` elements or `fixed inset-0` overlays for dialogs. Popovers such as the command palette stay in the app window.
+- Its content is a React portal, so state and callbacks work as usual, but the global `document` and `window` are the app window's. Add listeners to `element.ownerDocument`.
+- `app/src/main/dialog-windows.ts` creates, sizes and closes the windows. Use `openDialogOver(win)` as the parent of native pickers, because `win` itself is blocked while a dialog is open.
+
 ### Workspace layout components
 
 Located in `app/src/renderer/workspace/`:
@@ -267,6 +273,7 @@ Each open workspace can run its own MCP HTTP server (`@sproutgit/mcp-server`, br
 - **Framework:** WebdriverIO (`e2e/wdio.conf.ts`) with `@wdio/electron-service`, driving the real Electron binary via WebDriver
 - **Shared helpers:** `e2e/helpers.ts` exports plain async functions — `gotoHash(hash)`, `goHome()`, `createTestRepo()`, `cleanupRepo()`, `closeAndCleanup()`, toast helpers — used alongside the WDIO globals `browser`/`$`/`expect`
 - `gotoHash(hash)` sets `window.location.hash` inside the loaded renderer and waits for TanStack Router to process the change
+- Dialogs are separate windows: after the click that opens one, drive it inside `inDialog(async () => { … })`
 - Build the app first (`pnpm build --filter=@sproutgit/app`), then run `pnpm test:e2e` (aliases `pnpm --filter @sproutgit/e2e test`)
 
 ### Selectors

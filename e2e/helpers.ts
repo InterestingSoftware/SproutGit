@@ -18,6 +18,33 @@ export async function gotoHash(hash: string): Promise<void> {
   await browser.pause(200);
 }
 
+/**
+ * Runs `actions` in the dialog window that the last click opened, then returns
+ * to the main window. Dialogs are separate windows, so `$` finds nothing in
+ * them from the main one.
+ */
+export async function inDialog(actions: () => Promise<void>): Promise<void> {
+  const main = await browser.getWindowHandle();
+  let dialog: string | undefined;
+  await browser.waitUntil(async () => {
+    dialog = (await browser.getWindowHandles()).find(handle => handle !== main);
+    return dialog !== undefined;
+  }, { timeoutMsg: 'Expected a dialog window to open' });
+  await browser.switchToWindow(dialog!);
+  try {
+    await actions();
+  } finally {
+    await browser.switchToWindow(main);
+  }
+}
+
+/** Waits until no dialog window is open. */
+export async function waitForDialogClosed(): Promise<void> {
+  await browser.waitUntil(async () => (await browser.getWindowHandles()).length === 1, {
+    timeoutMsg: 'Expected the dialog window to close',
+  });
+}
+
 /** Navigate back to the home route. */
 export async function goHome(): Promise<void> {
   await gotoHash('/');

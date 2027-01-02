@@ -3,7 +3,7 @@ import { createRoute, useNavigate } from '@tanstack/react-router';
 import { rootRoute } from './__root.js';
 import { useState, useEffect, useRef } from 'react';
 import { AppWindow, ArrowRight, Clock, Download, FolderInput, FolderOpen, HelpCircle, Play, Settings, Sparkles, X, AlertTriangle } from 'lucide-react';
-import { Spinner, WindowControls, UpdateBadge, Autocomplete, ResizableSidebar, CommandPalette, type CommandPaletteItem } from '@sproutgit/ui';
+import { DialogWindow, Spinner, WindowControls, UpdateBadge, Autocomplete, ResizableSidebar, CommandPalette, type CommandPaletteItem } from '@sproutgit/ui';
 import type { UpdateState } from '@sproutgit/ui';
 import type { Driver } from 'driver.js';
 import type { AgentRoster, GitHubRepo, GitInfo, GitHubAuthStatus, GitOpProgressEvent, RecentWorkspace } from '@sproutgit/types';
@@ -96,7 +96,6 @@ function HomeView() {
   const [cloneProgress, setCloneProgress] = useState<string[]>([]);
   const [clonePhase, setClonePhase] = useState('');
   const [cloneError, setCloneError] = useState('');
-  const cloneUrlRef = useRef<HTMLInputElement>(null);
   const progressEndRef = useRef<HTMLDivElement>(null);
 
   // Import modal
@@ -109,7 +108,6 @@ function HomeView() {
   const [importing, setImporting] = useState(false);
   const [importProgressMsg, setImportProgressMsg] = useState('');
   const [importError, setImportError] = useState('');
-  const importPathRef = useRef<HTMLInputElement>(null);
 
   // Idea modal (new project from a pitch) — only offered once an AI agent is configured
   const [agentRoster, setAgentRoster] = useState<AgentRoster | null>(null);
@@ -123,7 +121,6 @@ function HomeView() {
   const [ideaDescription, setIdeaDescription] = useState('');
   const [ideaError, setIdeaError] = useState('');
   const [ideaCreating, setIdeaCreating] = useState(false);
-  const ideaPitchRef = useRef<HTMLTextAreaElement>(null);
 
   function resetIdeaState() {
     setIdeaPitch(''); setIdeaGenerated(false); setIdeaName(''); setIdeaTechStack(''); setIdeaDescription('');
@@ -198,10 +195,6 @@ function HomeView() {
     void navigate({ to: '/', replace: true });
   }, [dialogParam, cloning, importing, ideaCreating, navigate]);
 
-  useEffect(() => { if (showClone) setTimeout(() => cloneUrlRef.current?.focus(), 50); }, [showClone]);
-  useEffect(() => { if (showImport) setTimeout(() => importPathRef.current?.focus(), 50); }, [showImport]);
-  useEffect(() => { if (showIdea) setTimeout(() => ideaPitchRef.current?.focus(), 50); }, [showIdea]);
-
   useEffect(() => {
     const offChecking = api.onUpdateChecking(() => setUpdateState({ status: 'checking' }));
     const offAvailable = api.onUpdateAvailable((version: string) => setUpdateState({ status: 'available', version }));
@@ -266,18 +259,6 @@ function HomeView() {
   useEffect(() => {
     progressEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [cloneProgress]);
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        if (showImport) { e.preventDefault(); setShowImport(false); }
-        else if (showClone) { e.preventDefault(); setShowClone(false); }
-        else if (showIdea) { e.preventDefault(); setShowIdea(false); }
-      }
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [showClone, showImport, showIdea]);
 
   // ── Cmd/Ctrl+K opens the command palette ────────────────────────────────
   useEffect(() => {
@@ -711,13 +692,9 @@ function HomeView() {
 
       {/* Clone Dialog */}
       {showClone && (
-        <div
-          className="fixed inset-0 z-200 bg-black/45 flex items-center justify-center"
-          onClick={e => { if (e.target === e.currentTarget) setShowClone(false); }}
-          data-testid="clone-dialog"
-        >
+        <DialogWindow title="Clone Repository" width={500} onClose={() => setShowClone(false)} data-testid="clone-dialog">
           <form
-            className="bg-(--sg-surface) border border-(--sg-border) rounded-xl p-5 min-w-[440px] max-w-[520px] shadow-[0_20px_60px_rgba(0,0,0,0.25)]"
+            className="p-5"
             onSubmit={e => void doClone(e)}
           >
             <div className="flex items-start gap-[10px] mb-[18px]">
@@ -728,7 +705,6 @@ function HomeView() {
                 <h2 className="text-[15px] font-semibold m-0 mb-[10px] text-(--sg-text) font-[family-name:var(--sg-font-heading)]">Clone Repository</h2>
                 <p className="text-[11px] text-(--sg-text-faint) mt-0.5 mb-0">Pull a remote into a fresh SproutGit workspace</p>
               </div>
-              <button type="button" className={iconBtn} onClick={() => setShowClone(false)}><X size={14} /></button>
             </div>
             <div className="flex flex-col gap-3">
               <label className="flex flex-col gap-1">
@@ -746,7 +722,7 @@ function HomeView() {
                     disabled={cloning}
                   />
                 ) : (
-                  <input ref={cloneUrlRef} className={fieldInput} type="url" value={cloneUrl} onChange={e => setCloneUrl(e.target.value)} placeholder="https://github.com/owner/repo.git" required disabled={cloning} spellCheck={false} />
+                  <input autoFocus className={fieldInput} type="url" value={cloneUrl} onChange={e => setCloneUrl(e.target.value)} placeholder="https://github.com/owner/repo.git" required disabled={cloning} spellCheck={false} />
                 )}
               </label>
               <label className="flex flex-col gap-1">
@@ -801,18 +777,14 @@ function HomeView() {
               </button>
             </div>
           </form>
-        </div>
+        </DialogWindow>
       )}
 
       {/* Import Dialog */}
       {showImport && (
-        <div
-          className="fixed inset-0 z-200 bg-black/45 flex items-center justify-center"
-          onClick={e => { if (e.target === e.currentTarget) setShowImport(false); }}
-          data-testid="import-dialog"
-        >
+        <DialogWindow title="Import Git Repository" width={500} onClose={() => setShowImport(false)} data-testid="import-dialog">
           <form
-            className="bg-(--sg-surface) border border-(--sg-border) rounded-xl p-5 min-w-[440px] max-w-[520px] shadow-[0_20px_60px_rgba(0,0,0,0.25)]"
+            className="p-5"
             onSubmit={e => void doImport(e)}
           >
             <div className="flex items-start gap-[10px] mb-[18px]">
@@ -823,7 +795,6 @@ function HomeView() {
                 <h2 className="text-[15px] font-semibold m-0 mb-[10px] text-(--sg-text) font-[family-name:var(--sg-font-heading)]">Import Git Repository</h2>
                 <p className="text-[11px] text-(--sg-text-faint) mt-0.5 mb-0">Create a SproutGit workspace from an existing repo</p>
               </div>
-              <button type="button" className={iconBtn} onClick={() => setShowImport(false)}><X size={14} /></button>
             </div>
             <div className="flex flex-col gap-3">
               {/* Import mode selector */}
@@ -851,7 +822,7 @@ function HomeView() {
               <div className="flex flex-col gap-1">
                 <span className={fieldLabel}>Repository path</span>
                 <div className="flex gap-[6px] items-center">
-                  <input ref={importPathRef} className="flex-1 px-[10px] py-[6px] bg-(--sg-input-bg) border border-(--sg-input-border) rounded-[6px] text-xs text-(--sg-text) outline-none focus:border-(--sg-input-focus)" value={importPath} onChange={e => setImportPath(e.target.value)} placeholder="/Users/me/my-repo" required disabled={importing} spellCheck={false} />
+                  <input autoFocus className="flex-1 px-[10px] py-[6px] bg-(--sg-input-bg) border border-(--sg-input-border) rounded-[6px] text-xs text-(--sg-text) outline-none focus:border-(--sg-input-focus)" value={importPath} onChange={e => setImportPath(e.target.value)} placeholder="/Users/me/my-repo" required disabled={importing} spellCheck={false} />
                   <button type="button" className={secondaryBtnSm} onClick={() => void browseImportPath()} disabled={importing}><FolderOpen size={13} /></button>
                 </div>
               </div>
@@ -884,18 +855,14 @@ function HomeView() {
               </button>
             </div>
           </form>
-        </div>
+        </DialogWindow>
       )}
 
       {/* New from idea Dialog */}
       {showIdea && (
-        <div
-          className="fixed inset-0 z-200 bg-black/45 flex items-center justify-center"
-          onClick={e => { if (e.target === e.currentTarget) setShowIdea(false); }}
-          data-testid="idea-dialog"
-        >
+        <DialogWindow title="New from idea" width={500} onClose={() => setShowIdea(false)} data-testid="idea-dialog">
           <form
-            className="bg-(--sg-surface) border border-(--sg-border) rounded-xl p-5 min-w-[440px] max-w-[520px] shadow-[0_20px_60px_rgba(0,0,0,0.25)]"
+            className="p-5"
             onSubmit={e => void createIdeaProject(e)}
           >
             <div className="flex items-start gap-[10px] mb-[18px]">
@@ -906,13 +873,12 @@ function HomeView() {
                 <h2 className="text-[15px] font-semibold m-0 mb-[10px] text-(--sg-text) font-[family-name:var(--sg-font-heading)]">New from idea</h2>
                 <p className="text-[11px] text-(--sg-text-faint) mt-0.5 mb-0">Pitch a project — your AI agent names it, picks a stack, and scaffolds it</p>
               </div>
-              <button type="button" className={iconBtn} onClick={() => setShowIdea(false)}><X size={14} /></button>
             </div>
             <div className="flex flex-col gap-3">
               <label className="flex flex-col gap-1">
                 <span className={fieldLabel}>Your idea</span>
                 <textarea
-                  ref={ideaPitchRef}
+                  autoFocus
                   className={`${fieldInput} min-h-[70px] resize-none`}
                   value={ideaPitch}
                   onChange={e => setIdeaPitch(e.target.value)}
@@ -974,7 +940,7 @@ function HomeView() {
               )}
             </div>
           </form>
-        </div>
+        </DialogWindow>
       )}
 
       {/* Command palette */}

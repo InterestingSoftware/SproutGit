@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { IPC, type IpcMap } from '@sproutgit/types';
 import type {
+  DialogWindowSize,
   CheckoutResult,
   GitInfo,
   WorktreeInfo,
@@ -588,6 +589,16 @@ const api = {
     properties?: Array<'openFile' | 'openDirectory' | 'multiSelections' | 'showHiddenFiles'>;
   }): Promise<string[]> =>
     invoke(IPC.DIALOG_SHOW_OPEN, opts),
+
+  // ── Dialog windows ────────────────────────────────────────────────────────
+  /** Sizes a dialog's window to its content, and shows it the first time. */
+  fitDialogWindow: (id: string, size: DialogWindowSize): Promise<void> => invoke(IPC.DIALOG_WINDOW_FIT, id, size),
+  closeDialogWindow: (id: string): Promise<void> => invoke(IPC.DIALOG_WINDOW_CLOSE, id),
+  onDialogWindowCloseRequested: (cb: (id: string) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, id: string) => cb(id);
+    ipcRenderer.on(IPC.EVENT_DIALOG_WINDOW_CLOSE_REQUESTED, listener);
+    return () => ipcRenderer.off(IPC.EVENT_DIALOG_WINDOW_CLOSE_REQUESTED, listener);
+  },
 
   // ── Window controls ───────────────────────────────────────────────────────
   windowMinimize: (): Promise<void> => invoke(IPC.WINDOW_MINIMIZE),
